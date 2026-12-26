@@ -54,6 +54,10 @@ class ToolDispatcher(
     }
 
     fun dispatch(name: String, args: JsonObject): JsonObject {
+        if (!prefs.isMasterOn()) {
+            return recordAndReturn(name, fail("switched_off", "Jarvis is switched off by the user."))
+        }
+
         if (cancelled.get()) {
             return recordAndReturn(name, fail("cancelled", "Stopped by user."))
         }

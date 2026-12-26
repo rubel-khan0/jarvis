@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -54,6 +55,8 @@ fun HomeScreen(
     hasApiKey: Boolean,
     transientError: String?,
     lastReply: String?,
+    masterOn: Boolean,
+    onMasterChange: (Boolean) -> Unit,
     onOrbTap: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenChat: () -> Unit,
@@ -80,6 +83,11 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                Switch(
+                    checked = masterOn,
+                    onCheckedChange = onMasterChange,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                )
                 Text(
                     "JARVIS AI",
                     color = Color.White,
@@ -98,7 +106,7 @@ fun HomeScreen(
                 )
             }
             Text(
-                if (hasApiKey) "● SYSTEM: ONLINE" else "● SYSTEM: NO API KEY",
+                if (!masterOn) "○ SYSTEM: OFF" else if (hasApiKey) "● SYSTEM: ONLINE" else "● SYSTEM: NO API KEY",
                 color = Accent,
                 fontSize = 13.sp,
                 modifier = Modifier

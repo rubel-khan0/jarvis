@@ -85,6 +85,16 @@ class JarvisPreferences(context: Context) {
         _wakeWordEnabledFlow.value = enabled
     }
 
+    private val _masterOnFlow = MutableStateFlow(isMasterOn())
+    val masterOnFlow: StateFlow<Boolean> = _masterOnFlow.asStateFlow()
+
+    fun isMasterOn(): Boolean = prefs.getBoolean("master_on", true)
+
+    fun setMasterOn(on: Boolean) {
+        prefs.edit().putBoolean("master_on", on).apply()
+        _masterOnFlow.value = on
+    }
+
     fun isDarkTheme(): Boolean = prefs.getBoolean(KEY_DARK_THEME, true)
 
     fun setDarkTheme(isDark: Boolean) {

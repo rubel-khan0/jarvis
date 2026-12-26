@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleLive() {
+        if (!controller.prefs.isMasterOn()) return
         val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         if (granted) controller.toggleManualSession()
@@ -91,6 +92,7 @@ class MainActivity : ComponentActivity() {
     ) {}
 
     private fun requestTermuxPermission() {
+        if (!controller.prefs.isMasterOn()) return
         val name = "com.termux.permission.RUN_COMMAND"
         if (ContextCompat.checkSelfPermission(this, name) != PackageManager.PERMISSION_GRANTED) {
             termuxLauncher.launch(name)
@@ -126,6 +128,8 @@ class MainActivity : ComponentActivity() {
 
             val approval by controller.approval.collectAsState()
 
+            val masterOn by controller.prefs.masterOnFlow.collectAsState()
+
             var route by remember { mutableStateOf(Route.HOME) }
 
             BackHandler(enabled = route != Route.HOME) {
@@ -152,6 +156,11 @@ class MainActivity : ComponentActivity() {
                                 audioLevel = audioLevel,
                                 hasApiKey = hasApiKey,
                                 transientError = transientError,
+                                masterOn = masterOn,
+                                onMasterChange = { on ->
+                                    controller.setMaster(on)
+                                    if (on) requestStartupPermissions()
+                                },
                                 lastReply = messages.lastOrNull { !it.fromUser }?.text,
                                 onOrbTap = { toggleLive() },
                                 onOpenSettings = { route = Route.SETTINGS },
@@ -271,6 +280,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestStartupPermissions() {
+        if (!controller.prefs.isMasterOn()) return
         val needed = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             needed.add(Manifest.permission.POST_NOTIFICATIONS)

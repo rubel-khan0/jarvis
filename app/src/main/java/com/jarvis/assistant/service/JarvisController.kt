@@ -66,19 +66,21 @@ class JarvisController private constructor(context: Context) {
 
     /** Blocks the chat thread until the user taps allow or deny. */
     private fun askApproval(command: String): Boolean {
+        if (!prefs.isMasterOn()) return false
         if (allowAll && !destructive.containsMatchIn(command)) {
             chatLog.add(false, "চলছে: ${command.take(200)}")
             return true
         }
         val request = Approval(command, CompletableFuture<Boolean>())
         _approval.value = request
-        val allowed = runCatching { request.answer.get(3, TimeUnit.MINUTES) }.getOrDefault(false)
+        val answered = runCatching { request.answer.get(3, TimeUnit.MINUTES) }.getOrDefault(false)
+        val allowed = answered && prefs.isMasterOn()
         _approval.value = null
         if (allowed) chatLog.add(false, "চলছে: ${command.take(200)}")
         return allowed
     }
 
-    private val chatClient = ChatClient(toolDispatcher, TermuxBridge(appContext), ::askApproval, appContext)
+    private val chatClient = ChatClient(toolDispatcher, TermuxBridge(appContext), ::askApproval, appContext, prefs::isMasterOn)
     private val _chatBusy = MutableStateFlow(false)
     val chatBusy: StateFlow<Boolean> = _chatBusy.asStateFlow()
 
@@ -88,9 +90,26 @@ class JarvisController private constructor(context: Context) {
         return true
     }
 
+    fun setMaster(on: Boolean) {
+        prefs.setMasterOn(on)
+        if (on) {
+            syncWakeWordServiceState()
+        } else {
+            allowAll = false
+            _approval.value?.answer?.complete(false)
+            toolDispatcher.cancel()
+            stopAll()
+            appContext.stopService(Intent(appContext, JarvisForegroundService::class.java))
+        }
+    }
+
     fun sendChat(text: String) {
         val message = text.trim()
         if (message.isEmpty() || _chatBusy.value) return
+        if (!prefs.isMasterOn()) {
+            chatLog.add(false, "Jarvis বন্ধ আছে। হোম স্ক্রিনের সুইচ অন করুন।")
+            return
+        }
         val apiKey = prefs.getApiKey()
         if (apiKey.isNullOrBlank()) {
             chatLog.add(false, "আগে settings → api key-তে Gemini API key বসান।")
@@ -128,7 +147,7 @@ class JarvisController private constructor(context: Context) {
     private var errorClearJob: Job? = null
 
     fun syncWakeWordServiceState() {
-        val shouldRun = prefs.isWakeWordEnabled() && hasRecordAudioPermission()
+        val shouldRun = prefs.isMasterOn() && prefs.isWakeWordEnabled() && hasRecordAudioPermission()
         if (shouldRun) {
             val intent = Intent(appContext, JarvisForegroundService::class.java)
             runCatching { ContextCompat.startForegroundService(appContext, intent) }
@@ -144,7 +163,7 @@ class JarvisController private constructor(context: Context) {
     fun ensureWakeListeningIfStandby() {
         micExecutor.execute {
             if (activeSession != null) return@execute
-            if (!prefs.isWakeWordEnabled() || !hasRecordAudioPermission()) {
+            if (!prefs.isMasterOn() || !prefs.isWakeWordEnabled() || !hasRecordAudioPermission()) {
                 wakeWordEngine.stopSync()
                 return@execute
             }
@@ -219,6 +238,10 @@ class JarvisController private constructor(context: Context) {
 
     private fun startLiveSessionInternal() {
         if (activeSession != null) return
+        if (!prefs.isMasterOn()) {
+            showTransientError("Jarvis বন্ধ আছে")
+            return
+        }
         val session = LiveVoiceSession(
             context = appContext,
             prefs = prefs,
@@ -248,7 +271,7 @@ class JarvisController private constructor(context: Context) {
             _orbState.value = OrbState.STANDBY
             _audioLevel.value = 0f
             _phoneTaskRunning.value = false
-            if (prefs.isWakeWordEnabled() && hasRecordAudioPermission()) {
+            if (prefs.isMasterOn() && prefs.isWakeWordEnabled() && hasRecordAudioPermission()) {
                 JarvisForegroundService.updateNotificationState(appContext, taskRunning = false)
                 wakeWordEngine.start(
                     onWakeDetected = { onWakePhraseDetected() },

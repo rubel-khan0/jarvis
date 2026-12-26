@@ -64,6 +64,10 @@ class JarvisForegroundService : Service() {
             return START_NOT_STICKY
         }
 
+        if (!JarvisController.getInstance(this).prefs.isMasterOn()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         JarvisController.getInstance(this).ensureWakeListeningIfStandby()
         return START_STICKY
     }

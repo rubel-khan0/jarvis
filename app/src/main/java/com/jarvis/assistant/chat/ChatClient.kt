@@ -22,7 +22,8 @@ class ChatClient(
     private val tools: ToolDispatcher,
     private val termux: TermuxBridge,
     private val approve: (String) -> Boolean,
-    private val context: Context
+    private val context: Context,
+    private val isOn: () -> Boolean
 ) {
 
     private val http = OkHttpClient.Builder()
@@ -48,6 +49,7 @@ class ChatClient(
 
     private fun runLoop(apiKey: String, userName: String): String {
         repeat(MAX_ROUNDS) {
+            check(isOn()) { "Jarvis বন্ধ করা হয়েছে" }
             val reply = request(apiKey, userName)
             // Keep the model turn unchanged so thought signatures stay attached.
             history.add(reply)
