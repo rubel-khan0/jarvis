@@ -9,6 +9,7 @@ import com.jarvis.assistant.chat.ChatClient
 import com.jarvis.assistant.chat.ChatLog
 import com.jarvis.assistant.data.JarvisPreferences
 import com.jarvis.assistant.live.LiveVoiceSession
+import com.jarvis.assistant.tools.TermuxBridge
 import com.jarvis.assistant.tools.ToolDispatcher
 import com.jarvis.assistant.ui.orb.OrbState
 import com.jarvis.assistant.wake.WakeWordEngine
@@ -22,7 +23,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Serializes all microphone transitions so only WakeWordEngine OR LiveVoiceSession owns the mic.
@@ -45,7 +48,22 @@ class JarvisController private constructor(context: Context) {
     )
 
     val chatLog = ChatLog()
-    private val chatClient = ChatClient(toolDispatcher)
+    data class Approval(val command: String, val answer: CompletableFuture<Boolean>)
+
+    private val _approval = MutableStateFlow<Approval?>(null)
+    val approval: StateFlow<Approval?> = _approval.asStateFlow()
+
+    /** Blocks the chat thread until the user taps allow or deny. */
+    private fun askApproval(command: String): Boolean {
+        val request = Approval(command, CompletableFuture<Boolean>())
+        _approval.value = request
+        val allowed = runCatching { request.answer.get(3, TimeUnit.MINUTES) }.getOrDefault(false)
+        _approval.value = null
+        if (allowed) chatLog.add(false, "চলছে: ${command.take(200)}")
+        return allowed
+    }
+
+    private val chatClient = ChatClient(toolDispatcher, TermuxBridge(appContext), ::askApproval)
     private val _chatBusy = MutableStateFlow(false)
     val chatBusy: StateFlow<Boolean> = _chatBusy.asStateFlow()
 

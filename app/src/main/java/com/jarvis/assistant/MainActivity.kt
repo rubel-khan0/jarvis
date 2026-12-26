@@ -32,7 +32,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -81,6 +86,17 @@ class MainActivity : ComponentActivity() {
         else micLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
+    private val termuxLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {}
+
+    private fun requestTermuxPermission() {
+        val name = "com.termux.permission.RUN_COMMAND"
+        if (ContextCompat.checkSelfPermission(this, name) != PackageManager.PERMISSION_GRANTED) {
+            termuxLauncher.launch(name)
+        }
+    }
+
     private var showBatteryPrompt by mutableStateOf(false)
 
     private val permissionLauncher = registerForActivityResult(
@@ -107,6 +123,8 @@ class MainActivity : ComponentActivity() {
 
             val messages by controller.chatLog.messages.collectAsState()
             val chatBusy by controller.chatBusy.collectAsState()
+
+            val approval by controller.approval.collectAsState()
 
             var route by remember { mutableStateOf(Route.HOME) }
 
@@ -136,7 +154,10 @@ class MainActivity : ComponentActivity() {
                                 transientError = transientError,
                                 onOrbTap = { toggleLive() },
                                 onOpenSettings = { route = Route.SETTINGS },
-                                onOpenChat = { route = Route.CHAT }
+                                onOpenChat = {
+                                    requestTermuxPermission()
+                                    route = Route.CHAT
+                                }
                             )
 
                             Route.CHAT -> ChatScreen(
@@ -191,6 +212,27 @@ class MainActivity : ComponentActivity() {
                                 onBack = { route = Route.SETTINGS }
                             )
                         }
+                    }
+
+                    approval?.let { request ->
+                        AlertDialog(
+                            onDismissRequest = { request.answer.complete(false) },
+                            title = { Text("এই কমান্ড চালাব?") },
+                            text = {
+                                Text(
+                                    request.command,
+                                    modifier = Modifier
+                                        .heightIn(max = 320.dp)
+                                        .verticalScroll(rememberScrollState())
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { request.answer.complete(true) }) { Text("চালাও") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { request.answer.complete(false) }) { Text("বাতিল") }
+                            }
+                        )
                     }
 
                     if (showBatteryPrompt) {

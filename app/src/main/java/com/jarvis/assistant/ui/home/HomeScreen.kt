@@ -1,6 +1,11 @@
 package com.jarvis.assistant.ui.home
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -29,10 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.jarvis.assistant.ui.orb.JarvisOrb
+import com.jarvis.assistant.R
 import com.jarvis.assistant.ui.orb.OrbState
 import com.jarvis.assistant.ui.theme.JarvisTypography
-import com.jarvis.assistant.ui.theme.LocalJarvisPalette
+import com.jarvis.assistant.ui.theme.DarkJarvisPalette
 
 /**
  * Minimalist monochrome Home screen: centered orb, single status line, top-right "settings",
@@ -49,7 +54,8 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenChat: () -> Unit
 ) {
-    val palette = LocalJarvisPalette.current
+    // Home is always dark so the text stays readable over the picture.
+    val palette = DarkJarvisPalette
 
     var debugVisible by remember { mutableStateOf(false) }
     var debugState by remember { mutableStateOf<OrbState?>(null) }
@@ -69,9 +75,9 @@ fun HomeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.background)
+            .background(Color(0xFF140C28))
             .safeDrawingPadding()
-            .padding(horizontal = 24.dp, vertical = 20.dp)
+            .padding(horizontal = 12.dp, vertical = 20.dp)
     ) {
         Text(
             text = "settings",
@@ -92,11 +98,22 @@ fun HomeScreen(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.align(Alignment.Center)
         ) {
-            JarvisOrb(
-                state = effectiveState,
-                audioLevel = effectiveAudio,
-                pulseEnabled = pulseEnabled,
-                onClick = onOrbTap
+            val scale = 1f + effectiveAudio.coerceIn(0f, 1f) * 0.04f
+            Image(
+                painter = painterResource(R.drawable.jarvis_face),
+                contentDescription = "Jarvis",
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onOrbTap
+                    )
             )
 
             Spacer(modifier = Modifier.height(28.dp))
