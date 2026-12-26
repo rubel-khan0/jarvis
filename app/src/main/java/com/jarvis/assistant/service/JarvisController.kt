@@ -54,8 +54,22 @@ class JarvisController private constructor(context: Context) {
     private val _approval = MutableStateFlow<Approval?>(null)
     val approval: StateFlow<Approval?> = _approval.asStateFlow()
 
+    @Volatile
+    private var allowAll = false
+
+    fun allowAllForTask() {
+        allowAll = true
+    }
+
+    // Commands that destroy data are always shown to the user.
+    private val destructive = Regex("""\b(rm|rmdir|shred|mkfs|dd|reset --hard|push (-f|--force)|repo delete|uninstall)\b""")
+
     /** Blocks the chat thread until the user taps allow or deny. */
     private fun askApproval(command: String): Boolean {
+        if (allowAll && !destructive.containsMatchIn(command)) {
+            chatLog.add(false, "চলছে: ${command.take(200)}")
+            return true
+        }
         val request = Approval(command, CompletableFuture<Boolean>())
         _approval.value = request
         val allowed = runCatching { request.answer.get(3, TimeUnit.MINUTES) }.getOrDefault(false)
@@ -64,7 +78,7 @@ class JarvisController private constructor(context: Context) {
         return allowed
     }
 
-    private val chatClient = ChatClient(toolDispatcher, TermuxBridge(appContext), ::askApproval)
+    private val chatClient = ChatClient(toolDispatcher, TermuxBridge(appContext), ::askApproval, appContext)
     private val _chatBusy = MutableStateFlow(false)
     val chatBusy: StateFlow<Boolean> = _chatBusy.asStateFlow()
 
@@ -83,6 +97,7 @@ class JarvisController private constructor(context: Context) {
             return
         }
         chatLog.add(true, message)
+        allowAll = false
         _chatBusy.value = true
         scope.launch {
             try {

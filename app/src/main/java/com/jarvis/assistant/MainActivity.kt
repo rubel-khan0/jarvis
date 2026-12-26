@@ -152,11 +152,17 @@ class MainActivity : ComponentActivity() {
                                 audioLevel = audioLevel,
                                 hasApiKey = hasApiKey,
                                 transientError = transientError,
+                                lastReply = messages.lastOrNull { !it.fromUser }?.text,
                                 onOrbTap = { toggleLive() },
                                 onOpenSettings = { route = Route.SETTINGS },
                                 onOpenChat = {
                                     requestTermuxPermission()
                                     route = Route.CHAT
+                                },
+                                onPrompt = { prompt ->
+                                    requestTermuxPermission()
+                                    route = Route.CHAT
+                                    controller.sendChat(prompt)
                                 }
                             )
 
@@ -230,7 +236,13 @@ class MainActivity : ComponentActivity() {
                                 TextButton(onClick = { request.answer.complete(true) }) { Text("চালাও") }
                             },
                             dismissButton = {
-                                TextButton(onClick = { request.answer.complete(false) }) { Text("বাতিল") }
+                                Row {
+                                    TextButton(onClick = { request.answer.complete(false) }) { Text("বাতিল") }
+                                    TextButton(onClick = {
+                                        controller.allowAllForTask()
+                                        request.answer.complete(true)
+                                    }) { Text("এই কাজের সব") }
+                                }
                             }
                         )
                     }

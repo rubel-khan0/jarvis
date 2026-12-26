@@ -1,5 +1,6 @@
 package com.jarvis.assistant.chat
 
+import android.content.Context
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -20,7 +21,8 @@ import java.util.concurrent.TimeUnit
 class ChatClient(
     private val tools: ToolDispatcher,
     private val termux: TermuxBridge,
-    private val approve: (String) -> Boolean
+    private val approve: (String) -> Boolean,
+    private val context: Context
 ) {
 
     private val http = OkHttpClient.Builder()
@@ -78,6 +80,7 @@ class ChatClient(
     }
 
     private fun runTool(name: String, args: JsonObject): JsonObject {
+        if (name == "app_installed") return appInstalled(args.get("package_name")?.asString.orEmpty())
         if (name != "termux_run") return tools.dispatch(name, args)
         val command = args.get("command")?.asString.orEmpty()
         if (command.isBlank() || !approve(command)) {
@@ -88,6 +91,20 @@ class ChatClient(
         }
         return termux.run(command)
     }
+
+    private fun appInstalled(packageName: String) = JsonObject().apply {
+        val info = runCatching { context.packageManager.getPackageInfo(packageName, 0) }.getOrNull()
+        addProperty("ok", true)
+        addProperty("installed", info != null)
+        if (info != null) {
+            addProperty("version", info.versionName)
+            addProperty("seconds_since_update", (System.currentTimeMillis() - info.lastUpdateTime) / 1000)
+        }
+    }
+
+    private fun installedDeclaration(): JsonObject = JsonParser.parseString(
+        """{"name":"app_installed","description":"Check whether an app is installed and how long ago it was installed or updated.","parameters":{"type":"object","properties":{"package_name":{"type":"string"}},"required":["package_name"]}}"""
+    ).asJsonObject
 
     private fun termuxDeclaration(): JsonObject = JsonParser.parseString(
         """{"name":"termux_run","description":"Run a bash command in Termux and get stdout, stderr and exit code. The user approves each command.","parameters":{"type":"object","properties":{"command":{"type":"string","description":"Full bash command, may be multi-line"}},"required":["command"]}}"""
@@ -103,9 +120,17 @@ class ChatClient(
             "CODING: you do the whole job yourself. termux_run really executes commands on this phone, so never " +
             "ask the user to copy, paste, type or press Enter, and never say you cannot run Termux unless the tool " +
             "returned an error. Go from writing code to push, build, fix and download without stopping; the app " +
-            "asks the user to approve each command. When the APK is downloaded, say it is ready and ask whether to " +
-            "install it. Only after a yes, run: termux-open \"<full path to the apk>\". Android then shows its " +
-            "installer and the user taps Install. Do not claim it is installed until the user confirms. Keep every project in ~/jarvis-projects/<name>. " +
+            "asks the user to approve each command. " +
+            "APK FROM GITHUB ACTIONS: find the newest successful run with 'gh run list -R <owner/repo> --status success -L 1', " +
+            "then 'gh run download <id> -R <owner/repo> -D ~/storage/downloads/jarvis-apk/<id>', which already unzips it. " +
+            "Ask for the repo name if you do not know it. INSTALL: do only as much as the user asked. If they asked for " +
+            "the whole job, or to install, continue without asking in chat. If they asked to be consulted before " +
+            "installing, stop after the download, ask, and wait for a yes. To install run termux-open \"<full apk path>\", " +
+            "wait 3 seconds, inspect_screen, and tap the Install or Update button with user_confirmed=true. If you " +
+            "cannot, ask the user to tap it. Never turn on security settings yourself. Then verify with app_installed " +
+            "using the applicationId, and say it is installed only if seconds_since_update is under 180. "+
+            "If Android reports a conflicting signature, tell the user and do not uninstall without a yes. " +
+            "Keep every project in ~/jarvis-projects/<name>. " +
             "Write files with a heredoc using a quoted delimiter, so nothing gets expanded. " +
             "Termux has no Android SDK, so build APKs with GitHub Actions: write the Gradle project and " +
             ".github/workflows/build.yml (checkout, JDK 17, gradle/actions/setup-gradle with gradle-version 8.9, " +
@@ -124,6 +149,7 @@ class ChatClient(
                 add(JsonObject().apply {
                     val declarations = ToolDeclarations.buildFunctionDeclarations()
                     declarations.add(termuxDeclaration())
+                    declarations.add(installedDeclaration())
                     add("functionDeclarations", declarations)
                 })
             })

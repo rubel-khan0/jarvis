@@ -1,15 +1,12 @@
 package com.jarvis.assistant.ui.home
 
-import androidx.compose.foundation.ExperimentalFoundationApi
+import android.content.Context
+import android.os.BatteryManager
 import androidx.compose.foundation.Image
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,87 +17,98 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Button
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.jarvis.assistant.R
 import com.jarvis.assistant.ui.orb.OrbState
-import com.jarvis.assistant.ui.theme.JarvisTypography
-import com.jarvis.assistant.ui.theme.DarkJarvisPalette
 
-/**
- * Minimalist monochrome Home screen: centered orb, single status line, top-right "settings",
- * and a hidden debug row toggled by long-pressing the status line.
- */
-@OptIn(ExperimentalFoundationApi::class)
+private val Back = Color(0xFF101A28)
+private val Panel = Color(0xFF1A2737)
+private val Line = Color(0xFF33475C)
+private val Accent = Color(0xFF7FD4F5)
+private val Soft = Color(0xFF8FA6BC)
+
 @Composable
 fun HomeScreen(
     orbState: OrbState,
     audioLevel: Float,
     hasApiKey: Boolean,
     transientError: String?,
+    lastReply: String?,
     onOrbTap: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenChat: () -> Unit
+    onOpenChat: () -> Unit,
+    onPrompt: (String) -> Unit
 ) {
-    // Home is always dark so the text stays readable over the picture.
-    val palette = DarkJarvisPalette
-
-    var debugVisible by remember { mutableStateOf(false) }
-    var debugState by remember { mutableStateOf<OrbState?>(null) }
-    var debugAudio by remember { mutableFloatStateOf(0.4f) }
-    var pulseEnabled by remember { mutableStateOf(true) }
-
-    val effectiveState = debugState ?: orbState
-    val effectiveAudio = if (debugState != null) debugAudio else audioLevel
-
-    val statusText = when {
-        !transientError.isNullOrBlank() -> transientError
-        debugState != null -> effectiveState.statusLabel()
-        !hasApiKey -> "add your api key in settings"
-        else -> effectiveState.statusLabel()
+    val context = LocalContext.current
+    val battery = remember(orbState) {
+        (context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
+            .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
     }
+    val live = orbState != OrbState.STANDBY
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF140C28))
+            .background(Back)
             .safeDrawingPadding()
-            .padding(horizontal = 12.dp, vertical = 20.dp)
     ) {
-        Text(
-            text = "settings",
-            style = JarvisTypography.statusMono,
-            color = palette.secondary,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onOpenSettings
-                )
-                .padding(4.dp)
-        )
-
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.align(Alignment.Center)
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            val scale = 1f + effectiveAudio.coerceIn(0f, 1f) * 0.04f
+            Box(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                Text(
+                    "JARVIS AI",
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+                Text(
+                    "⚙",
+                    color = Accent,
+                    fontSize = 26.sp,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .clickable(onClick = onOpenSettings)
+                        .padding(6.dp)
+                )
+            }
+            Text(
+                if (hasApiKey) "● SYSTEM: ONLINE" else "● SYSTEM: NO API KEY",
+                color = Accent,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .border(1.dp, Line, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+
+            val scale = 1f + audioLevel.coerceIn(0f, 1f) * 0.05f
             Image(
-                painter = painterResource(R.drawable.jarvis_face),
+                painter = painterResource(R.drawable.jarvis_reactor),
                 contentDescription = "Jarvis",
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier
@@ -109,117 +117,115 @@ fun HomeScreen(
                         scaleX = scale
                         scaleY = scale
                     }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onOrbTap
-                    )
+                    .clickable(onClick = onOrbTap)
             )
-
-            Spacer(modifier = Modifier.height(28.dp))
 
             Text(
-                text = statusText,
-                style = JarvisTypography.statusMono,
-                color = if (!transientError.isNullOrBlank() || !hasApiKey) {
-                    palette.primary
-                } else {
-                    palette.secondary
-                },
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .combinedClickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                        onLongClick = {
-                            debugVisible = !debugVisible
-                            if (!debugVisible) {
-                                debugState = null
-                            }
-                        }
-                    )
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                if (live) orbState.statusLabel().uppercase() + "..." else "STANDBY",
+                color = Soft,
+                fontSize = 14.sp
             )
-        }
+            Text(
+                transientError ?: "“How can I assist you, Sir?”",
+                color = Color.White,
+                fontSize = if (transientError == null) 20.sp else 14.sp,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(14.dp))
 
-        if (!debugVisible) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Button(onClick = onOpenChat, modifier = Modifier.weight(1f)) {
-                    Text("চ্যাট")
-                }
-                Button(onClick = onOrbTap, modifier = Modifier.weight(1f)) {
-                    Text(if (orbState == OrbState.STANDBY) "লাইভ কথা" else "লাইভ বন্ধ")
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                InfoCard("SYSTEM TELEMETRY", "∿  Battery $battery%", Modifier.weight(1f))
+                InfoCard(
+                    "AI STATUS",
+                    if (hasApiKey) "▣  Ready" else "▣  Add key",
+                    Modifier.weight(1f)
+                )
             }
-        }
+            Spacer(Modifier.height(12.dp))
 
-        if (debugVisible) {
             Column(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(bottom = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Panel)
+                    .border(1.dp, Line, RoundedCornerShape(14.dp))
+                    .padding(14.dp)
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OrbState.entries.forEach { stateOption ->
-                        val selected = effectiveState == stateOption
-                        Text(
-                            text = stateOption.statusLabel(),
-                            style = JarvisTypography.statusMono,
-                            color = if (selected) palette.primary else palette.secondary,
-                            modifier = Modifier
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    debugState = if (debugState == stateOption) null else stateOption
-                                }
-                                .padding(vertical = 4.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Slider(
-                        value = debugAudio,
-                        onValueChange = { debugAudio = it },
-                        colors = SliderDefaults.colors(
-                            thumbColor = palette.primary,
-                            activeTrackColor = palette.primary,
-                            inactiveTrackColor = palette.divider
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
+                Column(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenChat)) {
+                    Text("VOICE RESPONSE TEXT PREVIEW   •••", color = Soft, fontSize = 12.sp)
                     Text(
-                        text = if (pulseEnabled) "pulse:on" else "pulse:off",
-                        style = JarvisTypography.statusMono,
-                        color = palette.primary,
-                        modifier = Modifier
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                pulseEnabled = !pulseEnabled
-                            }
-                            .padding(start = 12.dp, top = 4.dp, bottom = 4.dp)
+                        lastReply ?: "Jarvis is active. Awaiting commands...",
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(vertical = 10.dp)
                     )
+                }
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Chip("Analyze") { onPrompt("ফোনের বর্তমান স্ক্রিন দেখে বিশ্লেষণ করো।") }
+                    Chip("Smart Home") { onPrompt("স্মার্ট হোম নিয়ে তুমি কী করতে পারো?") }
+                    Chip("Tasks") { onPrompt("ফোনে তুমি কী কী কাজ করতে পারো?") }
+                    Chip("Automation") { onPrompt("কোন কাজগুলো অটোমেট করতে পারবে?") }
                 }
             }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().background(Panel).padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NavItem("⌂", Accent) {}
+            NavItem("▦", Soft, onOpenChat)
+            Box(
+                modifier = Modifier
+                    .size(66.dp)
+                    .clip(CircleShape)
+                    .background(if (live) Accent else Back)
+                    .border(2.dp, Accent, CircleShape)
+                    .clickable(onClick = onOrbTap),
+                contentAlignment = Alignment.Center
+            ) { Text("🎤", fontSize = 28.sp) }
+            NavItem("✎", Soft, onOpenChat)
+            NavItem("👤", Soft, onOpenSettings)
         }
     }
+}
+
+@Composable
+private fun InfoCard(title: String, value: String, modifier: Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Panel)
+            .border(1.dp, Line, RoundedCornerShape(14.dp))
+            .padding(14.dp)
+    ) {
+        Text(title, color = Soft, fontSize = 11.sp, maxLines = 1)
+        Spacer(Modifier.height(10.dp))
+        Text(value, color = Color.White, fontSize = 15.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun Chip(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        color = Color.White,
+        fontSize = 13.sp,
+        modifier = Modifier
+            .border(1.dp, Line, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    )
+}
+
+@Composable
+private fun NavItem(symbol: String, tint: Color, onClick: () -> Unit) {
+    Text(symbol, color = tint, fontSize = 24.sp, modifier = Modifier.clickable(onClick = onClick).padding(10.dp))
 }
