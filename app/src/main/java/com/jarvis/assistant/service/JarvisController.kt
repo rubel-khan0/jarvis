@@ -44,7 +44,8 @@ class JarvisController private constructor(context: Context) {
         prefs = prefs,
         onVoiceSwitched = {
             activeSession?.requestVoiceReconnect()
-        }
+        },
+        onCodingTask = { task -> startCodingTask(task) }
     )
 
     val chatLog = ChatLog()
@@ -66,6 +67,12 @@ class JarvisController private constructor(context: Context) {
     private val chatClient = ChatClient(toolDispatcher, TermuxBridge(appContext), ::askApproval)
     private val _chatBusy = MutableStateFlow(false)
     val chatBusy: StateFlow<Boolean> = _chatBusy.asStateFlow()
+
+    private fun startCodingTask(task: String): Boolean {
+        if (_chatBusy.value || task.isBlank()) return false
+        scope.launch { sendChat(task) }
+        return true
+    }
 
     fun sendChat(text: String) {
         val message = text.trim()

@@ -245,6 +245,9 @@ class GeminiLiveClient(
                     val declarations = ToolDeclarations.buildFunctionDeclarations()
                     // Screen tools must finish before the model continues.
                     declarations.forEach { it.asJsonObject.addProperty("behavior", "BLOCKING") }
+                    declarations.add(JsonParser.parseString(
+                        """{"name":"coding_task","behavior":"BLOCKING","description":"Hand any coding, Termux, APK build, error fixing or APK install request to the text agent, which really runs it. Pass the user's full request. It returns at once; progress and approval dialogs appear in the app.","parameters":{"type":"object","properties":{"task":{"type":"string"}},"required":["task"]}}"""
+                    ))
                     add("functionDeclarations", declarations)
                 }
                 add("tools", JsonArray().apply { add(toolEntry) })

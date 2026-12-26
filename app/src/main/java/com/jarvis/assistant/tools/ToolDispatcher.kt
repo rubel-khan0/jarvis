@@ -18,7 +18,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class ToolDispatcher(
     context: Context,
     private val prefs: JarvisPreferences,
-    private val onVoiceSwitched: (String) -> Unit
+    private val onVoiceSwitched: (String) -> Unit,
+    private val onCodingTask: (String) -> Boolean
 ) {
 
     data class AuditEntry(val timestampMs: Long, val tool: String, val ok: Boolean)
@@ -142,6 +143,17 @@ class ToolDispatcher(
                 userConfirmed = args.bool("user_confirmed", false)
             )
             "set_voice" -> handleSetVoice(args.str("name"))
+            "coding_task" -> {
+                val accepted = onCodingTask(args.str("task"))
+                JsonObject().apply {
+                    addProperty("ok", accepted)
+                    addProperty(
+                        "message",
+                        if (accepted) "Started, not finished. Tell the user to open the Jarvis chat screen to approve commands."
+                        else "Not started: another task is still running."
+                    )
+                }
+            }
             "task_done" -> {
                 val summary = args.str("summary")
                 resetTaskState()
