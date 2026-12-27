@@ -283,7 +283,8 @@ class LiveVoiceSession(
             while (isActive && active.get()) {
                 delay(500L)
                 val idleMs = SystemClock.elapsedRealtime() - lastActivityMs
-                val busy = pcmPlayer.isPlaying() || toolRunning.get()
+                val busy = pcmPlayer.isPlaying() || toolRunning.get() ||
+                    com.jarvis.assistant.tools.AutoScroll.running
                 if (!busy && idleMs >= SILENCE_TIMEOUT_MS) {
                     stopInternal(notify = true)
                     break
@@ -294,6 +295,8 @@ class LiveVoiceSession(
 
     private fun stopInternal(notify: Boolean) {
         if (!active.getAndSet(false)) return
+        // Without the call there is no way to say stop.
+        com.jarvis.assistant.tools.AutoScroll.stop()
         silenceWatchJob?.cancel()
         silenceWatchJob = null
         runCatching { client?.close(1000, "session_end") }

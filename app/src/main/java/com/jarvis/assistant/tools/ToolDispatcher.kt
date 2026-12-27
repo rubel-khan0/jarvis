@@ -24,6 +24,7 @@ class ToolDispatcher(
 
     data class AuditEntry(val timestampMs: Long, val tool: String, val ok: Boolean)
 
+    private val appContext = context.applicationContext
     private val screenInspector = ScreenInspector(context.applicationContext)
     private val directTools = DirectTools(context.applicationContext)
     private val scheduler = Scheduler(context.applicationContext)
@@ -59,6 +60,11 @@ class ToolDispatcher(
             return recordAndReturn(name, fail("switched_off", "Jarvis is switched off by the user."))
         }
 
+        if (name == "stop_scroll") {
+            AutoScroll.stop()
+            return recordAndReturn(name, JsonObject().apply { addProperty("ok", true) })
+        }
+
         if (cancelled.get()) {
             return recordAndReturn(name, fail("cancelled", "Stopped by user."))
         }
@@ -71,7 +77,7 @@ class ToolDispatcher(
         }
 
         val actionSig = buildRepeatSignature(name, args)
-        if (actionSig == lastActionSignature && name != "wait" && name != "inspect_screen") {
+        if (actionSig == lastActionSignature && name != "wait" && name != "inspect_screen" && name != "scroll") {
             repeatCount++
             if (repeatCount >= 3) {
                 return recordAndReturn(
@@ -123,6 +129,13 @@ class ToolDispatcher(
                 direction = args.str("direction", "down"),
                 amount = args.str("amount", "step")
             )
+            "start_scroll" -> {
+                val problem = AutoScroll.start(appContext, args.str("direction", "down"))
+                JsonObject().apply {
+                    addProperty("ok", problem == null)
+                    addProperty("message", problem ?: "Scrolling until stop_scroll or the end.")
+                }
+            }
             "press_key" -> screenInspector.pressKey(args.str("key"))
             "wait" -> screenInspector.waitAndInspect(args.long("ms", 800L))
 

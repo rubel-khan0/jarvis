@@ -26,6 +26,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +51,29 @@ private val Line = Color(0xFF33475C)
 private val Accent = Color(0xFF7FD4F5)
 private val Soft = Color(0xFF8FA6BC)
 
+private val SKILLS = listOf(
+    "লাইভ কথা বলা",
+    "\"hey jarvis\" বলে ডাকা",
+    "লিখে চ্যাট করা",
+    "কণ্ঠস্বর বদলানো",
+    "অ্যাপ ও ওয়েব লিংক খোলা",
+    "স্ক্রিন দেখা, চাপ দেওয়া, লেখা, Back ও Home",
+    "টানা স্ক্রল: উপরে, নিচে, ডানে, বামে",
+    "গান-ভিডিও চালানো, থামানো, পরেরটা",
+    "ভলিউম ও টর্চ",
+    "কল করা",
+    "অ্যালার্ম ও টাইমার",
+    "রিমাইন্ডার ও নির্ধারিত SMS",
+    "ইমেইল ও ফাইল পাঠানো",
+    "লং টাইম মেমোরি",
+    "কোড লেখা, Termux, APK বিল্ড ও এরর ঠিক করা",
+    "APK নামানো ও ইনস্টল",
+    "ছবি ও ভিডিও AI এডিটিং",
+    "অডিও ও টাইমস্ট্যাম্প থেকে ভিডিও বানানো",
+    "CapCut/KineMaster/InShot-এ ভিডিও পাঠানো",
+    "অন/অফ সুইচ"
+)
+
 @Composable
 fun HomeScreen(
     orbState: OrbState,
@@ -68,6 +94,7 @@ fun HomeScreen(
             .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
     }
     val live = orbState != OrbState.STANDBY
+    var showSkills by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -113,6 +140,37 @@ fun HomeScreen(
                     .border(1.dp, Line, RoundedCornerShape(6.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             )
+
+            Text(
+                if (showSkills) "✦ স্কিল ▲" else "✦ স্কিল ▼",
+                color = Color.White,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .border(1.dp, Accent, RoundedCornerShape(8.dp))
+                    .clickable { showSkills = !showSkills }
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            )
+            if (showSkills) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Panel)
+                        .border(1.dp, Line, RoundedCornerShape(14.dp))
+                        .padding(14.dp)
+                ) {
+                    SKILLS.forEachIndexed { index, skill ->
+                        Text(
+                            "${index + 1}. $skill",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
+                }
+            }
 
             val scale = 1f + audioLevel.coerceIn(0f, 1f) * 0.05f
             Image(

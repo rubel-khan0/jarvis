@@ -149,6 +149,8 @@ class JarvisForegroundService : Service() {
         private const val EXTRA_TASK_RUNNING = "task_running"
 
         fun updateNotificationState(context: Context, taskRunning: Boolean) {
+            // Starting the service while switched off would bring back its notification and wake lock.
+            if (!com.jarvis.assistant.data.JarvisPreferences(context).isMasterOn()) return
             val intent = Intent(context, JarvisForegroundService::class.java).apply {
                 action = ACTION_UPDATE_TASK
                 putExtra(EXTRA_TASK_RUNNING, taskRunning)

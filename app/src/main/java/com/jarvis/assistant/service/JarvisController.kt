@@ -207,6 +207,7 @@ class JarvisController private constructor(context: Context) {
             syncWakeWordServiceState()
         } else {
             allowAll = false
+            com.jarvis.assistant.tools.AutoScroll.stop()
             _approval.value?.answer?.complete(false)
             toolDispatcher.cancel()
             stopAll()

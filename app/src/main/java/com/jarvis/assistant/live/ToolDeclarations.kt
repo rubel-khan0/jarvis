@@ -43,6 +43,19 @@ object ToolDeclarations {
 
             add(
                 decl(
+                    "start_scroll",
+                    "Scroll continuously until the user says stop. Use this whenever the user asks to scroll " +
+                        "without a count, or says keep scrolling. Call again to change direction.",
+                    props = mapOf(
+                        "direction" to prop("string", "Direction", listOf("down", "up", "left", "right"))
+                    ),
+                    required = listOf("direction")
+                )
+            )
+            add(decl("stop_scroll", "Stop continuous scrolling: stop, off, enough, থামো, অফ করো, বন্ধ করো."))
+
+            add(
+                decl(
                     "scroll",
                     "Scroll the current screen.",
                     props = mapOf(
