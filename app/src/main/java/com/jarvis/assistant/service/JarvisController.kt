@@ -14,6 +14,7 @@ import com.google.gson.JsonObject
 import com.jarvis.assistant.tools.Attachments
 import com.jarvis.assistant.tools.MediaEdit
 import com.jarvis.assistant.tools.Scheduler
+import com.jarvis.assistant.tools.Studio
 import com.jarvis.assistant.tools.TermuxBridge
 import java.io.File
 import java.text.SimpleDateFormat
@@ -88,7 +89,7 @@ class JarvisController private constructor(context: Context) {
         return allowed
     }
 
-    private val chatClient = ChatClient(toolDispatcher, TermuxBridge(appContext), ::askApproval, appContext, prefs::isMasterOn, ::sendEmail, ::editMedia)
+    private val chatClient = ChatClient(toolDispatcher, TermuxBridge(appContext), ::askApproval, appContext, prefs::isMasterOn, ::sendEmail, ::editMedia, ::studioTool)
     private val _chatBusy = MutableStateFlow(false)
     val chatBusy: StateFlow<Boolean> = _chatBusy.asStateFlow()
 
@@ -105,7 +106,7 @@ class JarvisController private constructor(context: Context) {
         scope.launch {
             val copied = withContext(Dispatchers.IO) { uris.map { Attachments.copy(appContext, it) } }
             _attachments.value = _attachments.value + copied.filterNotNull()
-            if (copied.any { it == null }) chatLog.add(false, "কিছু ফাইল যোগ হয়নি (১৮ MB-এর বেশি হলে যায় না)।")
+            if (copied.any { it == null }) chatLog.add(false, "কিছু ফাইল যোগ হয়নি (৫০০ MB-এর বেশি হলে যায় না)।")
         }
     }
 
@@ -157,6 +158,7 @@ class JarvisController private constructor(context: Context) {
         }
         if (prompt.isBlank()) return reply(false, "Describe the edit.")
         if (files.isEmpty()) return reply(false, "Ask the user to attach the photo or video with the clip button.")
+        if (Attachments.tooLarge(files)) return reply(false, "Editing needs files under 18 MB in total.")
         if (files.count { mediaEdit.mimeOf(it).startsWith("video") } > 1) return reply(false, "Attach only one video.")
         val summary = "EDIT (${if (video) "ভিডিও" else "ছবি"}), এতে API-র খরচ হতে পারে\n" +
             "ফাইল Google-এ যাবে: ${files.joinToString { it.name }}\n\n$prompt"
@@ -169,6 +171,33 @@ class JarvisController private constructor(context: Context) {
             reply(true, "Saved as ${output.file.name} in the Jarvis folder of the gallery.")
         } catch (t: Throwable) {
             reply(false, t.message ?: "Editing failed")
+        }
+    }
+
+    private val studio = Studio(appContext)
+
+    private fun studioTool(args: JsonObject): JsonObject {
+        fun reply(ok: Boolean, message: String) = JsonObject().apply {
+            addProperty("ok", ok)
+            addProperty("message", message)
+        }
+        val files = _attachments.value
+        if (files.isEmpty()) return reply(false, "Ask the user to attach the files with the clip button.")
+        val action = args.get("action")?.asString
+        return try {
+            if (action == "export") {
+                reply(true, studio.export(files).joinToString("\n"))
+            } else {
+                val instruction = args.get("instruction")?.asString.orEmpty()
+                val media = files.filterNot { it.extension.lowercase() == "zip" }
+                if (!askApproval("EDIT: এই ফাইলগুলো Google-এ পাঠানো হবে: ${media.joinToString { it.name }}")) {
+                    reply(false, "The user did not approve. Do not retry.")
+                } else {
+                    reply(true, studio.analyze(prefs.getApiKey().orEmpty(), instruction, media))
+                }
+            }
+        } catch (t: Throwable) {
+            reply(false, t.message ?: "Failed")
         }
     }
 

@@ -29,6 +29,7 @@ import kotlin.concurrent.thread
 /** Files picked in chat are copied into app storage so they still exist at send time. */
 object Attachments {
     private const val MAX_BYTES = 18L * 1024 * 1024
+    private const val MAX_COPY_BYTES = 500L * 1024 * 1024
 
     fun copy(context: Context, uri: Uri): File? = runCatching {
         var name = "file"
@@ -40,7 +41,7 @@ object Attachments {
         context.contentResolver.openInputStream(uri)!!.use { input ->
             target.outputStream().use { input.copyTo(it) }
         }
-        if (target.length() > MAX_BYTES) {
+        if (target.length() > MAX_COPY_BYTES) {
             target.delete()
             null
         } else target
