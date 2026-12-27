@@ -45,6 +45,18 @@ class Studio(private val context: Context) {
         }
     }
 
+    fun share(file: File): String {
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { "Needs Android 10 or newer" }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/JarvisShare")
+        }
+        val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: error("Cannot save the file")
+        context.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+        return uri.toString()
+    }
+
     /** Lets Gemini listen to or look at the files and answer, for example with timestamps. */
     fun analyze(apiKey: String, instruction: String, files: List<File>): String {
         val parts = JsonArray()

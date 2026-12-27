@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.Uri
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
 import com.google.gson.JsonArray
@@ -85,6 +86,22 @@ class Scheduler(private val context: Context) {
         }.getOrElse { result(false, "Could not schedule: ${it.message}") }
     }
 
+    fun whatsapp(number: String, text: String, at: Long, uri: String, mime: String): JsonObject {
+        val id = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
+        val item = JsonObject().apply {
+            addProperty("id", id)
+            addProperty("type", "whatsapp")
+            addProperty("at", at)
+            addProperty("number", number)
+            addProperty("text", text)
+            addProperty("uri", uri)
+            addProperty("mime", mime)
+        }
+        arm(id, at)
+        store.edit().putString(id.toString(), item.toString()).apply()
+        return result(true, "Scheduled with id $id. The user presses Send when the notification arrives.")
+    }
+
     fun list(): JsonObject = result(true, "Scheduled items").apply {
         add("items", JsonArray().also { array -> items().forEach { array.add(it) } })
     }
@@ -137,6 +154,11 @@ class ScheduleReceiver : BroadcastReceiver() {
             return
         }
         val id = intent.getIntExtra("id", -1)
+        if (!JarvisPreferences(context).isMasterOn()) {
+            // Keep the saved task while switched off.
+            showNotice(context, id, "Jarvis বন্ধ ছিল", "নির্ধারিত কাজটি জমা আছে, করা হয়নি")
+            return
+        }
         val item = scheduler.take(id) ?: return
         val type = item.get("type").asString
         val text = item.get("text").asString
@@ -144,6 +166,22 @@ class ScheduleReceiver : BroadcastReceiver() {
 
         if (!JarvisPreferences(context).isMasterOn()) {
             showNotice(context, id, "Jarvis বন্ধ ছিল, কাজটি করা হয়নি", text, false)
+            return
+        }
+        if (type == "whatsapp") {
+            val uri = item.get("uri").asString
+            val open = if (uri.isEmpty()) {
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$number?text=${Uri.encode(text)}"))
+            } else {
+                Intent(Intent.ACTION_SEND)
+                    .setType(item.get("mime").asString)
+                    .putExtra(Intent.EXTRA_STREAM, Uri.parse(uri))
+                    .putExtra(Intent.EXTRA_TEXT, text)
+                    .setPackage("com.whatsapp")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val tap = PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE)
+            showNotice(context, id, "WhatsApp পাঠানোর সময়: চাপ দিন", "$number $text", true, tap)
             return
         }
         if (type == "email") {
@@ -166,7 +204,7 @@ class ScheduleReceiver : BroadcastReceiver() {
     }
 }
 
-fun showNotice(context: Context, id: Int, title: String, text: String, ring: Boolean = false) {
+fun showNotice(context: Context, id: Int, title: String, text: String, ring: Boolean = false, tap: PendingIntent? = null) {
     val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     val channelId = if (ring) "jarvis_reminder" else "jarvis_schedule"
     val channel = NotificationChannel(channelId, channelId, NotificationManager.IMPORTANCE_HIGH)
@@ -183,6 +221,7 @@ fun showNotice(context: Context, id: Int, title: String, text: String, ring: Boo
         .setContentTitle(title)
         .setContentText(text)
         .setAutoCancel(true)
+        .setContentIntent(tap)
         .build()
     // Keep ringing until the user swipes the reminder away.
     if (ring) notification.flags = notification.flags or Notification.FLAG_INSISTENT

@@ -90,7 +90,7 @@ class JarvisController private constructor(context: Context) {
         return allowed
     }
 
-    private val chatClient = ChatClient(toolDispatcher, TermuxBridge(appContext), ::askApproval, appContext, prefs::isMasterOn, ::sendEmail, ::editMedia, ::studioTool)
+    private val chatClient = ChatClient(toolDispatcher, TermuxBridge(appContext), ::askApproval, appContext, prefs::isMasterOn, ::sendEmail, ::editMedia, ::studioTool, ::whatsappTool)
     private val _chatBusy = MutableStateFlow(false)
     val chatBusy: StateFlow<Boolean> = _chatBusy.asStateFlow()
 
@@ -208,6 +208,28 @@ class JarvisController private constructor(context: Context) {
         } else {
             JsonObject().apply { addProperty("error", "Jarvis বন্ধ আছে") }
         }
+
+    private fun whatsappTool(args: JsonObject): JsonObject {
+        fun reply(message: String) = JsonObject().apply {
+            addProperty("ok", false)
+            addProperty("message", message)
+        }
+        val time = args.get("time")?.asString.orEmpty()
+        val at = runCatching {
+            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { isLenient = false }.parse(time)?.time
+        }.getOrNull() ?: return reply("time must be yyyy-MM-dd HH:mm")
+        if (at <= System.currentTimeMillis()) return reply("That time is in the past.")
+        val number = args.get("number")?.asString.orEmpty().filter { it.isDigit() }
+        val text = args.get("text")?.asString.orEmpty()
+        val wantsFile = args.get("include_attachment")?.asBoolean == true
+        val file = if (wantsFile) _attachments.value.singleOrNull() ?: return reply("Attach exactly one file.") else null
+        if (file == null && (number.length < 8 || text.isBlank())) return reply("Number with country code and text are required.")
+        return runCatching {
+            // A copy in Downloads gives WhatsApp a readable URI later, even after a restart.
+            val uri = file?.let { Studio(appContext).share(it) }.orEmpty()
+            Scheduler(appContext).whatsapp(number, text, at, uri, file?.let { mediaEdit.mimeOf(it) }.orEmpty())
+        }.getOrElse { reply(it.message ?: "Could not schedule") }
+    }
 
     fun setMaster(on: Boolean) {
         prefs.setMasterOn(on)

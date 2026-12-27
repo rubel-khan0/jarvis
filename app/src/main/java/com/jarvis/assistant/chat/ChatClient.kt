@@ -13,6 +13,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -27,7 +28,8 @@ class ChatClient(
     private val isOn: () -> Boolean,
     private val email: (JsonObject) -> JsonObject,
     private val media: (JsonObject) -> JsonObject,
-    private val studio: (JsonObject) -> JsonObject
+    private val studio: (JsonObject) -> JsonObject,
+    private val whatsapp: (JsonObject) -> JsonObject
 ) {
 
     private val http = OkHttpClient.Builder()
@@ -43,13 +45,15 @@ class ChatClient(
     @Synchronized
     fun send(apiKey: String, message: String, userName: String, memory: String): String {
         this.memory = memory
-        val sizeBefore = history.size
         tools.resetTaskState()
         history.add(content("user", textPart(message)))
         return try {
             runLoop(apiKey, userName)
         } catch (t: Throwable) {
-            while (history.size > sizeBefore) history.removeAt(history.size - 1)
+            // Keep the task and finished tool steps so the user can ask to continue.
+            if (history.lastOrNull()?.get("role")?.asString == "user") {
+                history.add(content("model", textPart("(The request failed before completion.)")))
+            }
             "সমস্যা হয়েছে: ${t.message ?: t.javaClass.simpleName}"
         }
     }
@@ -90,6 +94,7 @@ class ChatClient(
 
     private fun runTool(name: String, args: JsonObject): JsonObject {
         if (name == "code_file") return codeFile(args)
+        if (name == "schedule_whatsapp") return whatsapp(args)
         if (name == "send_email") return email(args)
         if (name == "edit_media") return media(args)
         if (name == "studio") return studio(args)
@@ -219,27 +224,60 @@ class ChatClient(
                     declarations.add(emailDeclaration())
                     declarations.add(mediaDeclaration())
                     declarations.add(studioDeclaration())
+                    declarations.add(JsonParser.parseString(
+                        """{"name":"schedule_whatsapp","description":"Schedule a WhatsApp text, photo or video. At that time a notification opens WhatsApp prepared and the user presses Send. Nothing is sent automatically. Use list_scheduled and cancel_scheduled to manage.","parameters":{"type":"object","properties":{"time":{"type":"string","description":"yyyy-MM-dd HH:mm"},"number":{"type":"string","description":"With country code, required for text"},"text":{"type":"string"},"include_attachment":{"type":"boolean"}},"required":["time"]}}"""
+                    ))
                     add("functionDeclarations", declarations)
                 })
             })
         }
 
-        val request = Request.Builder()
-            .url(JarvisConstants.CHAT_ENDPOINT + JarvisConstants.CHAT_MODEL + ":generateContent")
-            .header("x-goog-api-key", apiKey)
-            .post(body.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-
-        http.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            val json = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull()
-            if (!response.isSuccessful) {
-                val detail = json?.getAsJsonObject("error")?.get("message")?.asString ?: raw.take(200)
-                error("HTTP ${response.code}: $detail")
+        val payload = body.toString().toRequestBody("application/json".toMediaType())
+        var last = "অজানা সমস্যা"
+        // Only the HTTP call is repeated, so no tool ever runs twice.
+        for (model in listOf(JarvisConstants.CHAT_MODEL) + FALLBACK_MODELS) {
+            for (attempt in 0..3) {
+                check(isOn()) { "Jarvis বন্ধ করা হয়েছে" }
+                val request = Request.Builder()
+                    .url(JarvisConstants.CHAT_ENDPOINT + model + ":generateContent")
+                    .header("x-goog-api-key", apiKey)
+                    .post(payload)
+                    .build()
+                var wait = 2000L shl attempt
+                try {
+                    http.newCall(request).execute().use { response ->
+                        val raw = response.body?.string().orEmpty()
+                        val json = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull()
+                        val code = response.code
+                        if (response.isSuccessful) {
+                            val reply = runCatching {
+                                json!!.getAsJsonArray("candidates")[0].asJsonObject.getAsJsonObject("content")
+                            }.getOrNull()
+                            if (reply?.has("parts") == true) return reply
+                            last = "খালি বা ভাঙা উত্তর এসেছে"
+                        } else {
+                            val detail = runCatching {
+                                json!!.getAsJsonObject("error").get("message").asString
+                            }.getOrDefault(raw.take(200))
+                            last = when (code) {
+                                429 -> "অনুরোধের সীমা শেষ (429)"
+                                500, 502, 503, 504 -> "Google সার্ভার ব্যস্ত ($code)"
+                                401, 403 -> error("API key ভুল বা অনুমতি নেই ($code): $detail")
+                                404 -> "মডেল পাওয়া যায়নি: $model"
+                                else -> error("অনুরোধ বাতিল ($code): $detail")
+                            }
+                            response.header("Retry-After")?.toLongOrNull()?.let { wait = minOf(it, 60L) * 1000 }
+                            if (code == 404) wait = -1
+                        }
+                    }
+                } catch (e: IOException) {
+                    last = "ইন্টারনেট বা টাইমআউট সমস্যা"
+                }
+                if (wait < 0 || attempt == 3) break
+                Thread.sleep(wait)
             }
-            return json?.getAsJsonArray("candidates")?.firstOrNull()?.asJsonObject
-                ?.getAsJsonObject("content") ?: error("empty response")
         }
+        error("$last। একটু পরে \"আবার চেষ্টা করো\" লিখুন।")
     }
 
     private fun textPart(text: String) = JsonObject().apply { addProperty("text", text) }
@@ -251,5 +289,6 @@ class ChatClient(
 
     private companion object {
         const val MAX_ROUNDS = 60
+        val FALLBACK_MODELS = listOf("gemini-3.7-flash", "gemini-3.5-flash-lite")
     }
 }
