@@ -1,5 +1,17 @@
 package com.jarvis.assistant.ui.home
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 import android.content.Context
 import android.os.BatteryManager
 import androidx.compose.animation.core.RepeatMode
@@ -269,69 +281,144 @@ fun HomeScreen(
     }
 }
 
-/** Glowing round mic: a slow pulse on standby, rings that follow the voice while live. */
+/** Professional live mic: glass button on standby, voice-reactive equaliser ring while live. */
 @Composable
 private fun MicButton(live: Boolean, level: Float, onClick: () -> Unit) {
-    val pulse by rememberInfiniteTransition(label = "mic").animateFloat(
+    val motion = rememberInfiniteTransition(label = "mic")
+    val phase by motion.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(if (live) 900 else 2200), RepeatMode.Restart),
-        label = "pulse"
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
+        label = "phase"
     )
-    val voice by animateFloatAsState(level.coerceIn(0f, 1f), label = "voice")
+    // sqrt lifts quiet speech so the ring still reacts to it
+    val voice by animateFloatAsState(
+        sqrt(level.coerceIn(0f, 1f)),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "voice"
+    )
+    val touch = remember { MutableInteractionSource() }
+    val pressed by touch.collectIsPressedAsState()
+    val press by animateFloatAsState(if (pressed) 0.92f else 1f, label = "press")
 
     Canvas(
         modifier = Modifier
-            .size(84.dp)
+            .size(92.dp)
+            .graphicsLayer {
+                scaleX = press
+                scaleY = press
+            }
             .clip(CircleShape)
-            .clickable(onClickLabel = if (live) "লাইভ বন্ধ" else "লাইভ কথা", onClick = onClick)
+            .clickable(
+                interactionSource = touch,
+                indication = null,
+                onClickLabel = if (live) "লাইভ বন্ধ" else "লাইভ কথা",
+                role = Role.Button,
+                onClick = onClick
+            )
+            .semantics { contentDescription = "মাইক্রোফোন" }
     ) {
         val r = size.minDimension / 2f
-        val core = r * 0.64f
-        // Expanding ring
-        drawCircle(
-            Accent.copy(alpha = (1f - pulse) * 0.6f),
-            radius = core + (r - core) * pulse,
-            style = Stroke(2.dp.toPx())
-        )
-        // Soft glow that grows with the voice
+        val core = r * 0.62f
+        val turn = phase * 2f * PI.toFloat()
+        val breath = 0.5f + 0.5f * sin(turn)
+
+        // Ambient glow
+        val glow = if (live) 0.22f + voice * 0.30f else 0.08f + breath * 0.10f
         drawCircle(
             Brush.radialGradient(
-                listOf(Accent.copy(alpha = 0.45f + voice * 0.4f), Color.Transparent),
+                listOf(Accent.copy(alpha = glow), Color.Transparent),
                 center = center,
                 radius = r
             ),
             radius = r
         )
+
+        if (live) {
+            // Equaliser bars around the button, driven by the voice
+            val inner = core + 4.dp.toPx()
+            val longest = r - 1.5.dp.toPx() - inner
+            val bars = 48
+            for (i in 0 until bars) {
+                val angle = i * 2f * PI.toFloat() / bars
+                val wave = 0.5f + 0.25f * sin(turn * 2f + i * 0.785f) + 0.25f * sin(turn * 3f - i * 1.309f)
+                val length = 1.dp.toPx() + (longest - 1.dp.toPx()) * (0.18f + voice * 0.82f) * wave
+                val dir = Offset(cos(angle), sin(angle))
+                drawLine(
+                    Accent.copy(alpha = 0.45f + wave * 0.55f),
+                    start = center + dir * inner,
+                    end = center + dir * (inner + length),
+                    strokeWidth = 1.6.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+        } else {
+            // Thin guide ring with a slowly rotating highlight
+            val ring = core + 6.dp.toPx()
+            drawCircle(Accent.copy(alpha = 0.18f), radius = ring, style = Stroke(1.dp.toPx()))
+            drawArc(
+                Accent.copy(alpha = 0.85f),
+                startAngle = phase * 360f,
+                sweepAngle = 70f,
+                useCenter = false,
+                topLeft = Offset(center.x - ring, center.y - ring),
+                size = Size(ring * 2f, ring * 2f),
+                style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+
+        // Button body
         drawCircle(
-            Brush.linearGradient(
-                if (live) listOf(Color(0xFF8FF0FF), Color(0xFF2F7BFF))
-                else listOf(Color(0xFF24405C), Color(0xFF101A28))
+            Brush.verticalGradient(
+                if (live) listOf(Color(0xFF4FD8FF), Color(0xFF2257E6))
+                else listOf(Color(0xFF29486A), Color(0xFF0D1826)),
+                startY = center.y - core,
+                endY = center.y + core
             ),
             radius = core
         )
-        drawCircle(Accent, radius = core, style = Stroke(1.5.dp.toPx()))
+        // Metallic rim
+        drawCircle(
+            Brush.verticalGradient(
+                listOf(Color(0xFFBDEEFF), Accent.copy(alpha = 0.25f)),
+                startY = center.y - core,
+                endY = center.y + core
+            ),
+            radius = core,
+            style = Stroke(1.5.dp.toPx())
+        )
+        // Glass highlight along the top edge
+        val gloss = core - 3.5.dp.toPx()
+        drawArc(
+            Color.White.copy(alpha = 0.22f),
+            startAngle = 215f,
+            sweepAngle = 110f,
+            useCenter = false,
+            topLeft = Offset(center.x - gloss, center.y - gloss),
+            size = Size(gloss * 2f, gloss * 2f),
+            style = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
+        )
 
-        val ink = if (live) Color(0xFF07121F) else Color.White
-        val u = core / 10f
-        // Capsule, holder, stem and base of the microphone
+        // Studio microphone icon: capsule, holder, stem and base
+        val u = core / 12f
+        val ink = Color.White
         drawRoundRect(
             ink,
-            topLeft = Offset(center.x - 2.2f * u, center.y - 5.5f * u),
-            size = Size(4.4f * u, 7.4f * u),
-            cornerRadius = CornerRadius(2.2f * u)
+            topLeft = Offset(center.x - 2.4f * u, center.y - 6.5f * u),
+            size = Size(4.8f * u, 8.5f * u),
+            cornerRadius = CornerRadius(2.4f * u)
         )
         drawArc(
             ink,
             startAngle = 0f,
             sweepAngle = 180f,
             useCenter = false,
-            topLeft = Offset(center.x - 3.8f * u, center.y - 3.8f * u),
-            size = Size(7.6f * u, 7.6f * u),
-            style = Stroke(1.1f * u, cap = StrokeCap.Round)
+            topLeft = Offset(center.x - 4.4f * u, center.y - 4.9f * u),
+            size = Size(8.8f * u, 8.8f * u),
+            style = Stroke(1.2f * u, cap = StrokeCap.Round)
         )
-        drawLine(ink, Offset(center.x, center.y + 3.8f * u), Offset(center.x, center.y + 5.6f * u), 1.1f * u, StrokeCap.Round)
-        drawLine(ink, Offset(center.x - 2f * u, center.y + 5.8f * u), Offset(center.x + 2f * u, center.y + 5.8f * u), 1.1f * u, StrokeCap.Round)
+        drawLine(ink, Offset(center.x, center.y + 3.9f * u), Offset(center.x, center.y + 6.2f * u), 1.2f * u, StrokeCap.Round)
+        drawLine(ink, Offset(center.x - 2.4f * u, center.y + 6.2f * u), Offset(center.x + 2.4f * u, center.y + 6.2f * u), 1.2f * u, StrokeCap.Round)
     }
 }
 
