@@ -1,5 +1,10 @@
 package com.jarvis.assistant.ui.chat
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -38,8 +43,47 @@ fun ChatScreen(
     liveActive: Boolean,
     onSend: (String) -> Unit,
     onToggleLive: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    attachments: List<String>,
+    onAttach: (List<Uri>) -> Unit,
+    onClearAttachments: () -> Unit,
+    emailAddress: String,
+    onSaveEmail: (String, String) -> Unit
 ) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+        if (it.isNotEmpty()) onAttach(it)
+    }
+    var showEmail by remember { mutableStateOf(false) }
+    if (showEmail) {
+        var address by remember { mutableStateOf(emailAddress) }
+        var password by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showEmail = false },
+            title = { Text("ইমেইল সেটিং") },
+            text = {
+                Column {
+                    OutlinedTextField(address, { address = it }, label = { Text("আপনার Gmail") }, singleLine = true)
+                    OutlinedTextField(
+                        password,
+                        { password = it },
+                        label = { Text("App Password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = address.isNotBlank() && password.isNotBlank(),
+                    onClick = {
+                        onSaveEmail(address, password)
+                        showEmail = false
+                    }
+                ) { Text("save") }
+            },
+            dismissButton = { TextButton(onClick = { showEmail = false }) { Text("বাতিল") } }
+        )
+    }
     val palette = LocalJarvisPalette.current
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -60,6 +104,7 @@ fun ChatScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             TextButton(onClick = onBack) { Text("← ফিরে যান") }
+            TextButton(onClick = { showEmail = true }) { Text("✉ ইমেইল") }
             TextButton(onClick = onToggleLive) {
                 Text(if (liveActive) "লাইভ বন্ধ" else "লাইভ কথা")
             }
@@ -92,11 +137,24 @@ fun ChatScreen(
             Text("উত্তর আসছে…", style = JarvisTypography.bodyLight, color = palette.secondary)
         }
 
+        if (attachments.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "📎 " + attachments.joinToString(),
+                    style = JarvisTypography.bodyLight,
+                    color = palette.secondary,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onClearAttachments) { Text("✕") }
+            }
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            TextButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("📎") }
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it },

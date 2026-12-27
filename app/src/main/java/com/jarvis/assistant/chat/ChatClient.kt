@@ -23,7 +23,8 @@ class ChatClient(
     private val termux: TermuxBridge,
     private val approve: (String) -> Boolean,
     private val context: Context,
-    private val isOn: () -> Boolean
+    private val isOn: () -> Boolean,
+    private val email: (JsonObject) -> JsonObject
 ) {
 
     private val http = OkHttpClient.Builder()
@@ -33,9 +34,12 @@ class ChatClient(
 
     private val history = ArrayList<JsonObject>()
 
+    private var memory = ""
+
     /** Blocking; call from a background thread. */
     @Synchronized
-    fun send(apiKey: String, message: String, userName: String): String {
+    fun send(apiKey: String, message: String, userName: String, memory: String): String {
+        this.memory = memory
         val sizeBefore = history.size
         tools.resetTaskState()
         history.add(content("user", textPart(message)))
@@ -82,6 +86,7 @@ class ChatClient(
     }
 
     private fun runTool(name: String, args: JsonObject): JsonObject {
+        if (name == "send_email") return email(args)
         if (name == "app_installed") return appInstalled(args.get("package_name")?.asString.orEmpty())
         if (name != "termux_run") return tools.dispatch(name, args)
         val command = args.get("command")?.asString.orEmpty()
@@ -106,6 +111,10 @@ class ChatClient(
 
     private fun installedDeclaration(): JsonObject = JsonParser.parseString(
         """{"name":"app_installed","description":"Check whether an app is installed and how long ago it was installed or updated.","parameters":{"type":"object","properties":{"package_name":{"type":"string"}},"required":["package_name"]}}"""
+    ).asJsonObject
+
+    private fun emailDeclaration(): JsonObject = JsonParser.parseString(
+        """{"name":"send_email","description":"Send an email now or at a later time from the user's Gmail. The app shows a dialog for the user to approve. Set include_attachments when the user wants the files attached in chat.","parameters":{"type":"object","properties":{"to":{"type":"string"},"subject":{"type":"string"},"body":{"type":"string"},"time":{"type":"string","description":"yyyy-MM-dd HH:mm local time; omit to send now"},"include_attachments":{"type":"boolean"}},"required":["to","subject","body"]}}"""
     ).asJsonObject
 
     private fun termuxDeclaration(): JsonObject = JsonParser.parseString(
@@ -144,7 +153,7 @@ class ChatClient(
 
         val body = JsonObject().apply {
             add("systemInstruction", JsonObject().apply {
-                add("parts", JsonArray().apply { add(textPart(system)) })
+                add("parts", JsonArray().apply { add(textPart(system + memory)) })
             })
             add("contents", JsonArray().apply { history.forEach { add(it) } })
             add("tools", JsonArray().apply {
@@ -152,6 +161,7 @@ class ChatClient(
                     val declarations = ToolDeclarations.buildFunctionDeclarations()
                     declarations.add(termuxDeclaration())
                     declarations.add(installedDeclaration())
+                    declarations.add(emailDeclaration())
                     add("functionDeclarations", declarations)
                 })
             })

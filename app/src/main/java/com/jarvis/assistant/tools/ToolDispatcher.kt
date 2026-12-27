@@ -26,6 +26,7 @@ class ToolDispatcher(
 
     private val screenInspector = ScreenInspector(context.applicationContext)
     private val directTools = DirectTools(context.applicationContext)
+    private val scheduler = Scheduler(context.applicationContext)
     private val executor = Executors.newSingleThreadExecutor()
 
     private val cancelled = AtomicBoolean(false)
@@ -89,7 +90,7 @@ class ToolDispatcher(
 
         val future = executor.submit(Callable { executeTool(name, args) })
         val result = try {
-            future.get(TOOL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            future.get(if (name == "schedule_task") 60L else TOOL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         } catch (_: TimeoutException) {
             future.cancel(true)
             fail("timeout", "Tool '$name' timed out after 5 seconds.")
@@ -142,6 +143,27 @@ class ToolDispatcher(
                 seconds = args.int("seconds", -1),
                 label = args.str("label").ifBlank { null }
             )
+            "schedule_task" -> scheduler.schedule(
+                type = args.str("type"),
+                time = args.str("time"),
+                number = args.str("number"),
+                text = args.str("text"),
+                confirmed = args.bool("user_confirmed", false)
+            )
+            "list_scheduled" -> scheduler.list()
+            "cancel_scheduled" -> scheduler.cancel(args.int("id", -1))
+            "remember" -> {
+                val fact = args.str("fact").trim()
+                if (fact.isNotEmpty()) prefs.addMemory(fact)
+                JsonObject().apply { addProperty("ok", fact.isNotEmpty()) }
+            }
+            "forget" -> {
+                val removed = prefs.removeMemory(args.str("words"))
+                JsonObject().apply {
+                    addProperty("ok", removed > 0)
+                    addProperty("removed", removed)
+                }
+            }
             "call_contact" -> directTools.callContact(
                 name = args.str("name"),
                 userConfirmed = args.bool("user_confirmed", false)

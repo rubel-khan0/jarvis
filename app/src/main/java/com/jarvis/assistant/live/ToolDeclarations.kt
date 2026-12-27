@@ -155,6 +155,46 @@ object ToolDeclarations {
 
             add(
                 decl(
+                    "schedule_task",
+                    "Run a reminder or send an SMS later.",
+                    props = mapOf(
+                        "type" to prop("string", "reminder or sms", listOf("reminder", "sms")),
+                        "time" to prop("string", "Local date and time, yyyy-MM-dd HH:mm"),
+                        "text" to prop("string", "Reminder text or SMS message"),
+                        "number" to prop("string", "Phone number, for sms"),
+                        "user_confirmed" to prop("boolean", "True only after the user said yes to this SMS")
+                    ),
+                    required = listOf("type", "time", "text")
+                )
+            )
+            add(decl("list_scheduled", "List pending reminders and SMS."))
+            add(
+                decl(
+                    "cancel_scheduled",
+                    "Cancel a pending reminder or SMS.",
+                    props = mapOf("id" to prop("integer", "Item id")),
+                    required = listOf("id")
+                )
+            )
+            add(
+                decl(
+                    "remember",
+                    "Save a fact for all future conversations.",
+                    props = mapOf("fact" to prop("string", "One short fact")),
+                    required = listOf("fact")
+                )
+            )
+            add(
+                decl(
+                    "forget",
+                    "Delete saved facts containing these words.",
+                    props = mapOf("words" to prop("string", "Words to match")),
+                    required = listOf("words")
+                )
+            )
+
+            add(
+                decl(
                     "call_contact",
                     "Call a contact by name or phone number.",
                     props = mapOf(

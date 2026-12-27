@@ -9,7 +9,14 @@ import com.jarvis.assistant.chat.ChatClient
 import com.jarvis.assistant.chat.ChatLog
 import com.jarvis.assistant.data.JarvisPreferences
 import com.jarvis.assistant.live.LiveVoiceSession
+import android.net.Uri
+import com.google.gson.JsonObject
+import com.jarvis.assistant.tools.Attachments
+import com.jarvis.assistant.tools.Scheduler
 import com.jarvis.assistant.tools.TermuxBridge
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Locale
 import com.jarvis.assistant.tools.ToolDispatcher
 import com.jarvis.assistant.ui.orb.OrbState
 import com.jarvis.assistant.wake.WakeWordEngine
@@ -48,7 +55,7 @@ class JarvisController private constructor(context: Context) {
         onCodingTask = { task -> startCodingTask(task) }
     )
 
-    val chatLog = ChatLog()
+    val chatLog = ChatLog(prefs)
     data class Approval(val command: String, val answer: CompletableFuture<Boolean>)
 
     private val _approval = MutableStateFlow<Approval?>(null)
@@ -62,7 +69,7 @@ class JarvisController private constructor(context: Context) {
     }
 
     // Commands that destroy data are always shown to the user.
-    private val destructive = Regex("""\b(rm|rmdir|shred|mkfs|dd|reset --hard|push (-f|--force)|repo delete|uninstall)\b""")
+    private val destructive = Regex("""^EMAIL|\b(rm|rmdir|shred|mkfs|dd|reset --hard|push (-f|--force)|repo delete|uninstall)\b""")
 
     /** Blocks the chat thread until the user taps allow or deny. */
     private fun askApproval(command: String): Boolean {
@@ -80,7 +87,7 @@ class JarvisController private constructor(context: Context) {
         return allowed
     }
 
-    private val chatClient = ChatClient(toolDispatcher, TermuxBridge(appContext), ::askApproval, appContext, prefs::isMasterOn)
+    private val chatClient = ChatClient(toolDispatcher, TermuxBridge(appContext), ::askApproval, appContext, prefs::isMasterOn, ::sendEmail)
     private val _chatBusy = MutableStateFlow(false)
     val chatBusy: StateFlow<Boolean> = _chatBusy.asStateFlow()
 
@@ -88,6 +95,50 @@ class JarvisController private constructor(context: Context) {
         if (_chatBusy.value || task.isBlank()) return false
         scope.launch { sendChat(task) }
         return true
+    }
+
+    private val _attachments = MutableStateFlow<List<File>>(emptyList())
+    val attachments: StateFlow<List<File>> = _attachments.asStateFlow()
+
+    fun attach(uris: List<Uri>) {
+        scope.launch {
+            val copied = withContext(Dispatchers.IO) { uris.map { Attachments.copy(appContext, it) } }
+            _attachments.value = _attachments.value + copied.filterNotNull()
+            if (copied.any { it == null }) chatLog.add(false, "কিছু ফাইল যোগ হয়নি (১৮ MB-এর বেশি হলে যায় না)।")
+        }
+    }
+
+    fun clearAttachments() {
+        _attachments.value = emptyList()
+    }
+
+    private fun sendEmail(args: JsonObject): JsonObject {
+        fun arg(key: String) = args.get(key)?.takeUnless { it.isJsonNull }?.asString.orEmpty().trim()
+        fun fail(message: String) = JsonObject().apply {
+            addProperty("ok", false)
+            addProperty("message", message)
+        }
+        if (prefs.getEmailAddress().isBlank() || prefs.getEmailPassword().isBlank()) {
+            return fail("Email is not set up. Tell the user to tap the email settings button on the chat screen.")
+        }
+        val to = arg("to")
+        if (!Regex("[^\\s<>@,;]+@[^\\s<>@,;]+\\.[^\\s<>@,;]+").matches(to)) return fail("Invalid email address.")
+        val time = arg("time")
+        val at = if (time.isEmpty()) null else runCatching {
+            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { isLenient = false }.parse(time)?.time
+        }.getOrNull() ?: return fail("time must be yyyy-MM-dd HH:mm")
+        if (at != null && at <= System.currentTimeMillis()) return fail("That time is in the past.")
+        val files = if (args.get("include_attachments")?.asBoolean == true) _attachments.value else emptyList()
+        if (args.get("include_attachments")?.asBoolean == true && files.isEmpty()) return fail("No file is attached.")
+        if (Attachments.tooLarge(files)) return fail("Attachments are over 18 MB in total.")
+        val subject = arg("subject")
+        val body = arg("body")
+        val summary = "EMAIL\nকাকে: $to\nকখন: ${time.ifEmpty { "এখনই" }}\nবিষয়: $subject\n" +
+            "ফাইল: ${files.joinToString { it.name }.ifEmpty { "নেই" }}\n\n$body"
+        if (!askApproval(summary)) return fail("The user did not approve. Do not retry.")
+        val result = Scheduler(appContext).email(to, subject, body, at, files.map { it.absolutePath })
+        if (result.get("ok").asBoolean) _attachments.value = _attachments.value - files.toSet()
+        return result
     }
 
     fun setMaster(on: Boolean) {
@@ -121,7 +172,11 @@ class JarvisController private constructor(context: Context) {
         scope.launch {
             try {
                 val reply = withContext(Dispatchers.IO) {
-                    chatClient.send(apiKey, message, prefs.getUserName())
+                    chatClient.send(
+                        apiKey, message, prefs.getUserName(),
+                        prefs.memoryContext() + "\nFiles attached in chat right now: " +
+                            _attachments.value.joinToString { it.name }.ifEmpty { "none" }
+                    )
                 }
                 chatLog.add(false, reply)
             } finally {

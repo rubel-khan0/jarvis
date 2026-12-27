@@ -134,7 +134,7 @@ class LiveVoiceSession(
         val prompt = PromptBuilder.build(
             userName = prefs.getUserName(),
             language = prefs.getLanguage()
-        )
+        ) + prefs.memoryContext()
 
         newClient.connect(
             apiKey = apiKey,

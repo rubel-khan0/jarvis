@@ -130,6 +130,8 @@ class MainActivity : ComponentActivity() {
 
             val masterOn by controller.prefs.masterOnFlow.collectAsState()
 
+            val attachments by controller.attachments.collectAsState()
+
             var route by remember { mutableStateOf(Route.HOME) }
 
             BackHandler(enabled = route != Route.HOME) {
@@ -181,7 +183,12 @@ class MainActivity : ComponentActivity() {
                                 liveActive = orbState != OrbState.STANDBY,
                                 onSend = { controller.sendChat(it) },
                                 onToggleLive = { toggleLive() },
-                                onBack = { route = Route.HOME }
+                                onBack = { route = Route.HOME },
+                                attachments = attachments.map { it.name },
+                                onAttach = { controller.attach(it) },
+                                onClearAttachments = { controller.clearAttachments() },
+                                emailAddress = controller.prefs.getEmailAddress(),
+                                onSaveEmail = { address, password -> controller.prefs.saveEmail(address, password) }
                             )
 
                             Route.SETTINGS -> SettingsScreen(
