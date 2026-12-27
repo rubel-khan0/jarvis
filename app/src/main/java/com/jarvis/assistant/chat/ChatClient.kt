@@ -38,6 +38,8 @@ class ChatClient(
 
     private var memory = ""
 
+    private var mixedModels = false
+
     /** Blocking; call from a background thread. */
     @Synchronized
     fun send(apiKey: String, message: String, userName: String, memory: String): String {
@@ -200,30 +202,38 @@ class ChatClient(
             })
         }
 
-        val request = Request.Builder()
-            .url(JarvisConstants.CHAT_ENDPOINT + JarvisConstants.CHAT_MODEL + ":generateContent")
-            .header("x-goog-api-key", apiKey)
-            .post(body.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-
-        var attempt = 0
-        while (true) {
-            http.newCall(request).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                val json = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull()
-                if (response.isSuccessful) {
-                    return json?.getAsJsonArray("candidates")?.firstOrNull()?.asJsonObject
-                        ?.getAsJsonObject("content") ?: error("empty response")
+        // A busy model is skipped and the next one is tried.
+        val models = (listOf(JarvisConstants.CHAT_MODEL) + BACKUP_MODELS).distinct()
+        var failure = "no model answered"
+        for (round in 0..1) {
+            if (round > 0) Thread.sleep(RETRY_WAIT_MS)
+            for ((index, model) in models.withIndex()) {
+                check(isOn()) { "Jarvis বন্ধ করা হয়েছে" }
+                var payload = body.toString()
+                // Signatures from one model are not valid for another.
+                if (mixedModels || index > 0) {
+                    payload = payload.replace(SIGNATURE, "\"thoughtSignature\":\"skip_thought_signature_validator\"")
                 }
-                if (response.code !in RETRY_CODES || attempt >= RETRY_DELAYS.size) {
+                val request = Request.Builder()
+                    .url(JarvisConstants.CHAT_ENDPOINT + model + ":generateContent")
+                    .header("x-goog-api-key", apiKey)
+                    .post(payload.toRequestBody("application/json".toMediaType()))
+                    .build()
+                http.newCall(request).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    val json = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull()
+                    if (response.isSuccessful) {
+                        if (index > 0) mixedModels = true
+                        return json?.getAsJsonArray("candidates")?.firstOrNull()?.asJsonObject
+                            ?.getAsJsonObject("content") ?: error("empty response")
+                    }
                     val detail = json?.getAsJsonObject("error")?.get("message")?.asString ?: raw.take(200)
-                    error("HTTP ${response.code}: $detail")
+                    failure = "HTTP ${response.code} ($model): $detail"
+                    if (index == 0 && response.code !in RETRY_CODES) error(failure)
                 }
             }
-            // Busy server: wait and try the same request again.
-            Thread.sleep(RETRY_DELAYS[attempt++])
-            check(isOn()) { "Jarvis বন্ধ করা হয়েছে" }
         }
+        error(failure)
     }
 
     private fun isUserText(turn: JsonObject): Boolean =
@@ -250,6 +260,8 @@ class ChatClient(
         const val MAX_ROUNDS = 26
         const val MAX_HISTORY = 60
         val RETRY_CODES = setOf(429, 500, 502, 503, 504)
-        val RETRY_DELAYS = longArrayOf(3_000L, 8_000L, 20_000L)
+        const val RETRY_WAIT_MS = 10_000L
+        val BACKUP_MODELS = listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
+        val SIGNATURE = Regex("\"thoughtSignature\":\"[^\"]*\"")
     }
 }
