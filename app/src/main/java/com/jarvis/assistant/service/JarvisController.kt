@@ -12,6 +12,7 @@ import com.jarvis.assistant.live.LiveVoiceSession
 import android.net.Uri
 import com.google.gson.JsonObject
 import com.jarvis.assistant.tools.Attachments
+import com.jarvis.assistant.tools.MediaEdit
 import com.jarvis.assistant.tools.Scheduler
 import com.jarvis.assistant.tools.TermuxBridge
 import java.io.File
@@ -69,7 +70,7 @@ class JarvisController private constructor(context: Context) {
     }
 
     // Commands that destroy data are always shown to the user.
-    private val destructive = Regex("""^EMAIL|\b(rm|rmdir|shred|mkfs|dd|reset --hard|push (-f|--force)|repo delete|uninstall)\b""")
+    private val destructive = Regex("""^EMAIL|^EDIT|\b(rm|rmdir|shred|mkfs|dd|reset --hard|push (-f|--force)|repo delete|uninstall)\b""")
 
     /** Blocks the chat thread until the user taps allow or deny. */
     private fun askApproval(command: String): Boolean {
@@ -87,7 +88,7 @@ class JarvisController private constructor(context: Context) {
         return allowed
     }
 
-    private val chatClient = ChatClient(toolDispatcher, TermuxBridge(appContext), ::askApproval, appContext, prefs::isMasterOn, ::sendEmail)
+    private val chatClient = ChatClient(toolDispatcher, TermuxBridge(appContext), ::askApproval, appContext, prefs::isMasterOn, ::sendEmail, ::editMedia)
     private val _chatBusy = MutableStateFlow(false)
     val chatBusy: StateFlow<Boolean> = _chatBusy.asStateFlow()
 
@@ -139,6 +140,36 @@ class JarvisController private constructor(context: Context) {
         val result = Scheduler(appContext).email(to, subject, body, at, files.map { it.absolutePath })
         if (result.get("ok").asBoolean) _attachments.value = _attachments.value - files.toSet()
         return result
+    }
+
+    private val mediaEdit = MediaEdit(appContext)
+
+    private fun editMedia(args: JsonObject): JsonObject {
+        fun reply(ok: Boolean, message: String) = JsonObject().apply {
+            addProperty("ok", ok)
+            addProperty("message", message)
+        }
+        val video = args.get("type")?.asString == "video"
+        val prompt = args.get("prompt")?.asString.orEmpty()
+        val files = _attachments.value.filter {
+            val mime = mediaEdit.mimeOf(it)
+            mime.startsWith("image") || (video && mime.startsWith("video"))
+        }
+        if (prompt.isBlank()) return reply(false, "Describe the edit.")
+        if (files.isEmpty()) return reply(false, "Ask the user to attach the photo or video with the clip button.")
+        if (files.count { mediaEdit.mimeOf(it).startsWith("video") } > 1) return reply(false, "Attach only one video.")
+        val summary = "EDIT (${if (video) "ভিডিও" else "ছবি"}), এতে API-র খরচ হতে পারে\n" +
+            "ফাইল Google-এ যাবে: ${files.joinToString { it.name }}\n\n$prompt"
+        if (!askApproval(summary)) return reply(false, "The user did not approve. Do not retry.")
+        return try {
+            val output = mediaEdit.run(prefs.getApiKey().orEmpty(), video, prompt, files)
+            // The result becomes the attachment, so it can be edited again or emailed.
+            _attachments.value = listOf(output.file)
+            mediaEdit.open(output)
+            reply(true, "Saved as ${output.file.name} in the Jarvis folder of the gallery.")
+        } catch (t: Throwable) {
+            reply(false, t.message ?: "Editing failed")
+        }
     }
 
     fun setMaster(on: Boolean) {

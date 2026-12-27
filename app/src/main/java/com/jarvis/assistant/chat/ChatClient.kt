@@ -24,7 +24,8 @@ class ChatClient(
     private val approve: (String) -> Boolean,
     private val context: Context,
     private val isOn: () -> Boolean,
-    private val email: (JsonObject) -> JsonObject
+    private val email: (JsonObject) -> JsonObject,
+    private val media: (JsonObject) -> JsonObject
 ) {
 
     private val http = OkHttpClient.Builder()
@@ -87,6 +88,7 @@ class ChatClient(
 
     private fun runTool(name: String, args: JsonObject): JsonObject {
         if (name == "send_email") return email(args)
+        if (name == "edit_media") return media(args)
         if (name == "app_installed") return appInstalled(args.get("package_name")?.asString.orEmpty())
         if (name != "termux_run") return tools.dispatch(name, args)
         val command = args.get("command")?.asString.orEmpty()
@@ -115,6 +117,10 @@ class ChatClient(
 
     private fun emailDeclaration(): JsonObject = JsonParser.parseString(
         """{"name":"send_email","description":"Send an email now or at a later time from the user's Gmail. The app shows a dialog for the user to approve. Set include_attachments when the user wants the files attached in chat.","parameters":{"type":"object","properties":{"to":{"type":"string"},"subject":{"type":"string"},"body":{"type":"string"},"time":{"type":"string","description":"yyyy-MM-dd HH:mm local time; omit to send now"},"include_attachments":{"type":"boolean"}},"required":["to","subject","body"]}}"""
+    ).asJsonObject
+
+    private fun mediaDeclaration(): JsonObject = JsonParser.parseString(
+        """{"name":"edit_media","description":"Edit the attached photos or video with an AI model. Write the prompt in clear English and say what must stay unchanged. A video source must be 10 seconds or shorter. Refuse sexual or nude edits, edits that humiliate or deceive, and putting anyone other than the user into a scene without that person's consent.","parameters":{"type":"object","properties":{"type":{"type":"string","enum":["image","video"]},"prompt":{"type":"string"}},"required":["type","prompt"]}}"""
     ).asJsonObject
 
     private fun termuxDeclaration(): JsonObject = JsonParser.parseString(
@@ -162,6 +168,7 @@ class ChatClient(
                     declarations.add(termuxDeclaration())
                     declarations.add(installedDeclaration())
                     declarations.add(emailDeclaration())
+                    declarations.add(mediaDeclaration())
                     add("functionDeclarations", declarations)
                 })
             })
