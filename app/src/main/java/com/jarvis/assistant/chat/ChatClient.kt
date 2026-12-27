@@ -162,6 +162,12 @@ class ChatClient(
             "fix the files, push again, and repeat at most 5 times. Get the APK with " +
             "'gh run download <id> -D ~/storage/downloads/<name>'. Never delete files or repos unless the user asked. " +
             "Never print tokens or keys. " +
+            "WEBSITES: to make a website, first ask for the name, purpose, sections, colors, contact details and " +
+            "photos you do not have; never invent facts about the person. Build a responsive site with HTML, CSS and " +
+            "JavaScript in ~/jarvis-projects/<name>. Host it free on GitHub Pages: get the login with 'gh api user -q .login', " +
+            "use a public repo (<login>.github.io for the main site, otherwise any name and enable Pages with gh api). " +
+            "Never overwrite an existing repo without a yes. Tell the user everything on the page is public and get a " +
+            "yes before publishing, then check the link responds. A custom domain costs money; the user buys it. " +
             "EDITOR APPS: to hand a finished video to CapCut, KineMaster or InShot, run termux-open --send \"<path>\" " +
             "and tell the user to tap that app in the list. " +
             "VIDEO MAKING from audio or a script: export the attachments with studio, unzip any skill zip in Termux, read " +

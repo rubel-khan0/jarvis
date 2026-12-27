@@ -2,6 +2,19 @@ package com.jarvis.assistant.ui.home
 
 import android.content.Context
 import android.os.BatteryManager
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,7 +84,8 @@ private val SKILLS = listOf(
     "ছবি ও ভিডিও AI এডিটিং",
     "অডিও ও টাইমস্ট্যাম্প থেকে ভিডিও বানানো",
     "CapCut/KineMaster/InShot-এ ভিডিও পাঠানো",
-    "অন/অফ সুইচ"
+    "অন/অফ সুইচ",
+    "আপনার নামে ওয়েবসাইট বানানো ও প্রকাশ"
 )
 
 @Composable
@@ -248,18 +262,76 @@ fun HomeScreen(
         ) {
             NavItem("⌂", Accent) {}
             NavItem("▦", Soft, onOpenChat)
-            Box(
-                modifier = Modifier
-                    .size(66.dp)
-                    .clip(CircleShape)
-                    .background(if (live) Accent else Back)
-                    .border(2.dp, Accent, CircleShape)
-                    .clickable(onClick = onOrbTap),
-                contentAlignment = Alignment.Center
-            ) { Text("🎤", fontSize = 28.sp) }
+            MicButton(live, audioLevel, onOrbTap)
             NavItem("✎", Soft, onOpenChat)
             NavItem("👤", Soft, onOpenSettings)
         }
+    }
+}
+
+/** Glowing round mic: a slow pulse on standby, rings that follow the voice while live. */
+@Composable
+private fun MicButton(live: Boolean, level: Float, onClick: () -> Unit) {
+    val pulse by rememberInfiniteTransition(label = "mic").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(if (live) 900 else 2200), RepeatMode.Restart),
+        label = "pulse"
+    )
+    val voice by animateFloatAsState(level.coerceIn(0f, 1f), label = "voice")
+
+    Canvas(
+        modifier = Modifier
+            .size(84.dp)
+            .clip(CircleShape)
+            .clickable(onClickLabel = if (live) "লাইভ বন্ধ" else "লাইভ কথা", onClick = onClick)
+    ) {
+        val r = size.minDimension / 2f
+        val core = r * 0.64f
+        // Expanding ring
+        drawCircle(
+            Accent.copy(alpha = (1f - pulse) * 0.6f),
+            radius = core + (r - core) * pulse,
+            style = Stroke(2.dp.toPx())
+        )
+        // Soft glow that grows with the voice
+        drawCircle(
+            Brush.radialGradient(
+                listOf(Accent.copy(alpha = 0.45f + voice * 0.4f), Color.Transparent),
+                center = center,
+                radius = r
+            ),
+            radius = r
+        )
+        drawCircle(
+            Brush.linearGradient(
+                if (live) listOf(Color(0xFF8FF0FF), Color(0xFF2F7BFF))
+                else listOf(Color(0xFF24405C), Color(0xFF101A28))
+            ),
+            radius = core
+        )
+        drawCircle(Accent, radius = core, style = Stroke(1.5.dp.toPx()))
+
+        val ink = if (live) Color(0xFF07121F) else Color.White
+        val u = core / 10f
+        // Capsule, holder, stem and base of the microphone
+        drawRoundRect(
+            ink,
+            topLeft = Offset(center.x - 2.2f * u, center.y - 5.5f * u),
+            size = Size(4.4f * u, 7.4f * u),
+            cornerRadius = CornerRadius(2.2f * u)
+        )
+        drawArc(
+            ink,
+            startAngle = 0f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(center.x - 3.8f * u, center.y - 3.8f * u),
+            size = Size(7.6f * u, 7.6f * u),
+            style = Stroke(1.1f * u, cap = StrokeCap.Round)
+        )
+        drawLine(ink, Offset(center.x, center.y + 3.8f * u), Offset(center.x, center.y + 5.6f * u), 1.1f * u, StrokeCap.Round)
+        drawLine(ink, Offset(center.x - 2f * u, center.y + 5.8f * u), Offset(center.x + 2f * u, center.y + 5.8f * u), 1.1f * u, StrokeCap.Round)
     }
 }
 
