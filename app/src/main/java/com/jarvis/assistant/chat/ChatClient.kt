@@ -31,7 +31,7 @@ class ChatClient(
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
+        .readTimeout(240, TimeUnit.SECONDS)
         .build()
 
     private val history = ArrayList<JsonObject>()
@@ -42,14 +42,19 @@ class ChatClient(
     @Synchronized
     fun send(apiKey: String, message: String, userName: String, memory: String): String {
         this.memory = memory
-        val sizeBefore = history.size
+        trimHistory()
         tools.resetTaskState()
         history.add(content("user", textPart(message)))
         return try {
             runLoop(apiKey, userName)
         } catch (t: Throwable) {
-            while (history.size > sizeBefore) history.removeAt(history.size - 1)
-            "সমস্যা হয়েছে: ${t.message ?: t.javaClass.simpleName}"
+            // Keep the task in history, so "try again" continues it.
+            val note = "সমস্যা হয়েছে: ${t.message ?: t.javaClass.simpleName}"
+            val last = history.lastOrNull()
+            val openCall = last?.getAsJsonArray("parts")?.any { it.asJsonObject.has("functionCall") } == true
+            if (openCall) history.removeAt(history.size - 1)
+            history.add(content("model", textPart(note)))
+            note
         }
     }
 
@@ -201,16 +206,37 @@ class ChatClient(
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
 
-        http.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            val json = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull()
-            if (!response.isSuccessful) {
-                val detail = json?.getAsJsonObject("error")?.get("message")?.asString ?: raw.take(200)
-                error("HTTP ${response.code}: $detail")
+        var attempt = 0
+        while (true) {
+            http.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                val json = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull()
+                if (response.isSuccessful) {
+                    return json?.getAsJsonArray("candidates")?.firstOrNull()?.asJsonObject
+                        ?.getAsJsonObject("content") ?: error("empty response")
+                }
+                if (response.code !in RETRY_CODES || attempt >= RETRY_DELAYS.size) {
+                    val detail = json?.getAsJsonObject("error")?.get("message")?.asString ?: raw.take(200)
+                    error("HTTP ${response.code}: $detail")
+                }
             }
-            return json?.getAsJsonArray("candidates")?.firstOrNull()?.asJsonObject
-                ?.getAsJsonObject("content") ?: error("empty response")
+            // Busy server: wait and try the same request again.
+            Thread.sleep(RETRY_DELAYS[attempt++])
+            check(isOn()) { "Jarvis বন্ধ করা হয়েছে" }
         }
+    }
+
+    private fun isUserText(turn: JsonObject): Boolean =
+        turn.get("role")?.asString == "user" &&
+            turn.getAsJsonArray("parts")?.firstOrNull()?.asJsonObject?.has("text") == true
+
+    /** Drops the oldest turns, always cutting at a message the user typed. */
+    private fun trimHistory() {
+        val cut = history.size - MAX_HISTORY
+        if (cut <= 0) return
+        val start = (cut until history.size).firstOrNull { isUserText(history[it]) }
+            ?: history.indexOfLast { isUserText(it) }
+        if (start > 0) history.subList(0, start).clear()
     }
 
     private fun textPart(text: String) = JsonObject().apply { addProperty("text", text) }
@@ -222,5 +248,8 @@ class ChatClient(
 
     private companion object {
         const val MAX_ROUNDS = 26
+        const val MAX_HISTORY = 60
+        val RETRY_CODES = setOf(429, 500, 502, 503, 504)
+        val RETRY_DELAYS = longArrayOf(3_000L, 8_000L, 20_000L)
     }
 }
