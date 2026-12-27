@@ -13,6 +13,12 @@ jobs:
         run: |
           rm -f local.properties
           sed -i '/aapt2FromMavenOverride/d' gradle.properties
+      - name: Fixed signing key
+        env:
+          KS: ${{ secrets.DEBUG_KEYSTORE }}
+        run: |
+          mkdir -p ~/.android
+          echo "$KS" | base64 -d > ~/.android/debug.keystore
       - run: chmod +x gradlew && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
