@@ -16,6 +16,7 @@ import com.jarvis.assistant.tools.MediaEdit
 import com.jarvis.assistant.tools.Scheduler
 import com.jarvis.assistant.tools.Studio
 import com.jarvis.assistant.tools.TermuxBridge
+import com.jarvis.assistant.tools.Workspace
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -200,6 +201,13 @@ class JarvisController private constructor(context: Context) {
             reply(false, t.message ?: "Failed")
         }
     }
+
+    fun workspace(action: String, path: String, text: String): JsonObject =
+        if (prefs.isMasterOn()) {
+            Workspace(TermuxBridge(appContext)).run(action, path, text)
+        } else {
+            JsonObject().apply { addProperty("error", "Jarvis বন্ধ আছে") }
+        }
 
     fun setMaster(on: Boolean) {
         prefs.setMasterOn(on)

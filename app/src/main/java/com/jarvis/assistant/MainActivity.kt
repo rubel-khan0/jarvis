@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.jarvis.assistant.service.JarvisController
 import com.jarvis.assistant.ui.chat.ChatScreen
+import com.jarvis.assistant.ui.code.WorkspaceScreen
 import com.jarvis.assistant.ui.home.HomeScreen
 import com.jarvis.assistant.ui.orb.OrbState
 import com.jarvis.assistant.ui.settings.AccessibilityExplainerView
@@ -66,6 +67,7 @@ class MainActivity : ComponentActivity() {
     private enum class Route {
         HOME,
         CHAT,
+        CODE,
         SETTINGS,
         API_KEY,
         VOICE_PICKER,
@@ -137,7 +139,7 @@ class MainActivity : ComponentActivity() {
             BackHandler(enabled = route != Route.HOME) {
                 route = when (route) {
                     Route.API_KEY, Route.VOICE_PICKER, Route.ACCESSIBILITY_EXPLAINER -> Route.SETTINGS
-                    Route.SETTINGS, Route.CHAT -> Route.HOME
+                    Route.SETTINGS, Route.CHAT, Route.CODE -> Route.HOME
                     Route.HOME -> Route.HOME
                 }
             }
@@ -170,11 +172,20 @@ class MainActivity : ComponentActivity() {
                                     requestTermuxPermission()
                                     route = Route.CHAT
                                 },
+                                onOpenWorkspace = {
+                                    requestTermuxPermission()
+                                    route = Route.CODE
+                                },
                                 onPrompt = { prompt ->
                                     requestTermuxPermission()
                                     route = Route.CHAT
                                     controller.sendChat(prompt)
                                 }
+                            )
+
+                            Route.CODE -> WorkspaceScreen(
+                                run = controller::workspace,
+                                onBack = { route = Route.HOME }
                             )
 
                             Route.CHAT -> ChatScreen(

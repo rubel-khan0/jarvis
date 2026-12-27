@@ -8,6 +8,7 @@ import com.jarvis.assistant.data.JarvisConstants
 import com.jarvis.assistant.live.ToolDeclarations
 import com.jarvis.assistant.tools.TermuxBridge
 import com.jarvis.assistant.tools.ToolDispatcher
+import com.jarvis.assistant.tools.Workspace
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -31,32 +32,25 @@ class ChatClient(
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(240, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
         .build()
 
     private val history = ArrayList<JsonObject>()
 
     private var memory = ""
 
-    private var mixedModels = false
-
     /** Blocking; call from a background thread. */
     @Synchronized
     fun send(apiKey: String, message: String, userName: String, memory: String): String {
         this.memory = memory
-        trimHistory()
+        val sizeBefore = history.size
         tools.resetTaskState()
         history.add(content("user", textPart(message)))
         return try {
             runLoop(apiKey, userName)
         } catch (t: Throwable) {
-            // Keep the task in history, so "try again" continues it.
-            val note = "সমস্যা হয়েছে: ${t.message ?: t.javaClass.simpleName}"
-            val last = history.lastOrNull()
-            val openCall = last?.getAsJsonArray("parts")?.any { it.asJsonObject.has("functionCall") } == true
-            if (openCall) history.removeAt(history.size - 1)
-            history.add(content("model", textPart(note)))
-            note
+            while (history.size > sizeBefore) history.removeAt(history.size - 1)
+            "সমস্যা হয়েছে: ${t.message ?: t.javaClass.simpleName}"
         }
     }
 
@@ -95,6 +89,7 @@ class ChatClient(
     }
 
     private fun runTool(name: String, args: JsonObject): JsonObject {
+        if (name == "code_file") return codeFile(args)
         if (name == "send_email") return email(args)
         if (name == "edit_media") return media(args)
         if (name == "studio") return studio(args)
@@ -136,6 +131,29 @@ class ChatClient(
         """{"name":"studio","description":"For making videos from attached audio, images, clips and skill or script files. action=export copies the attachments to shared storage and returns their paths for Termux. action=analyze lets a model listen to or view them and follow the instruction, for example to list every sentence with start and end timestamps.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["export","analyze"]},"instruction":{"type":"string"}},"required":["action"]}}"""
     ).asJsonObject
 
+    private fun codeFile(args: JsonObject): JsonObject {
+        fun arg(key: String) = args.get(key)?.asString.orEmpty()
+        val action = arg("action")
+        val path = arg("path")
+        val changes = action == "write" || action == "replace" || action == "rollback"
+        // The user sees the file and the old and new code before anything changes.
+        if (changes && !approve(
+                "FILE $action: $path\n\n--- আগে\n${if (action == "replace") arg("text") else ""}" +
+                    "\n\n+++ পরে\n${if (action == "replace") arg("replacement") else arg("text")}"
+            )
+        ) {
+            return JsonObject().apply {
+                addProperty("ok", false)
+                addProperty("error", "The user did not approve this change.")
+            }
+        }
+        return Workspace(termux).run(action, path, arg("text"), arg("replacement"))
+    }
+
+    private fun codeDeclaration(): JsonObject = JsonParser.parseString(
+        """{"name":"code_file","description":"Work on real project files. projects: list projects. list: files under path. search: find text under path. read: a file. write: create or overwrite with text. replace: swap text (must match once) for replacement. rollback: restore the backup. log: latest GitHub build result and errors for a project. Writes are backed up automatically.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["projects","list","search","read","write","replace","rollback","log"]},"path":{"type":"string","description":"Path under Termux home, e.g. ~/jarvis-projects/app/file.kt"},"text":{"type":"string"},"replacement":{"type":"string"}},"required":["action","path"]}}"""
+    ).asJsonObject
+
     private fun termuxDeclaration(): JsonObject = JsonParser.parseString(
         """{"name":"termux_run","description":"Run a bash command in Termux and get stdout, stderr and exit code. The user approves each command.","parameters":{"type":"object","properties":{"command":{"type":"string","description":"Full bash command, may be multi-line"}},"required":["command"]}}"""
     ).asJsonObject
@@ -175,6 +193,9 @@ class ChatClient(
             "use a public repo (<login>.github.io for the main site, otherwise any name and enable Pages with gh api). " +
             "Never overwrite an existing repo without a yes. Tell the user everything on the page is public and get a " +
             "yes before publishing, then check the link responds. A custom domain costs money; the user buys it. " +
+            "EXISTING PROJECTS: use code_file, not shell redirection. Find the project, list and read it before editing, " +
+            "tell the user the plan, change only what is needed with replace, keep other features, then build and check log. " +
+            "Remember the project path and unfinished work with remember. " +
             "EDITOR APPS: to hand a finished video to CapCut, KineMaster or InShot, run termux-open --send \"<path>\" " +
             "and tell the user to tap that app in the list. " +
             "VIDEO MAKING from audio or a script: export the attachments with studio, unzip any skill zip in Termux, read " +
@@ -193,6 +214,7 @@ class ChatClient(
                 add(JsonObject().apply {
                     val declarations = ToolDeclarations.buildFunctionDeclarations()
                     declarations.add(termuxDeclaration())
+                    declarations.add(codeDeclaration())
                     declarations.add(installedDeclaration())
                     declarations.add(emailDeclaration())
                     declarations.add(mediaDeclaration())
@@ -202,51 +224,22 @@ class ChatClient(
             })
         }
 
-        // A busy model is skipped and the next one is tried.
-        val models = (listOf(JarvisConstants.CHAT_MODEL) + BACKUP_MODELS).distinct()
-        var failure = "no model answered"
-        for (round in 0..1) {
-            if (round > 0) Thread.sleep(RETRY_WAIT_MS)
-            for ((index, model) in models.withIndex()) {
-                check(isOn()) { "Jarvis বন্ধ করা হয়েছে" }
-                var payload = body.toString()
-                // Signatures from one model are not valid for another.
-                if (mixedModels || index > 0) {
-                    payload = payload.replace(SIGNATURE, "\"thoughtSignature\":\"skip_thought_signature_validator\"")
-                }
-                val request = Request.Builder()
-                    .url(JarvisConstants.CHAT_ENDPOINT + model + ":generateContent")
-                    .header("x-goog-api-key", apiKey)
-                    .post(payload.toRequestBody("application/json".toMediaType()))
-                    .build()
-                http.newCall(request).execute().use { response ->
-                    val raw = response.body?.string().orEmpty()
-                    val json = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull()
-                    if (response.isSuccessful) {
-                        if (index > 0) mixedModels = true
-                        return json?.getAsJsonArray("candidates")?.firstOrNull()?.asJsonObject
-                            ?.getAsJsonObject("content") ?: error("empty response")
-                    }
-                    val detail = json?.getAsJsonObject("error")?.get("message")?.asString ?: raw.take(200)
-                    failure = "HTTP ${response.code} ($model): $detail"
-                    if (index == 0 && response.code !in RETRY_CODES) error(failure)
-                }
+        val request = Request.Builder()
+            .url(JarvisConstants.CHAT_ENDPOINT + JarvisConstants.CHAT_MODEL + ":generateContent")
+            .header("x-goog-api-key", apiKey)
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            val json = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull()
+            if (!response.isSuccessful) {
+                val detail = json?.getAsJsonObject("error")?.get("message")?.asString ?: raw.take(200)
+                error("HTTP ${response.code}: $detail")
             }
+            return json?.getAsJsonArray("candidates")?.firstOrNull()?.asJsonObject
+                ?.getAsJsonObject("content") ?: error("empty response")
         }
-        error(failure)
-    }
-
-    private fun isUserText(turn: JsonObject): Boolean =
-        turn.get("role")?.asString == "user" &&
-            turn.getAsJsonArray("parts")?.firstOrNull()?.asJsonObject?.has("text") == true
-
-    /** Drops the oldest turns, always cutting at a message the user typed. */
-    private fun trimHistory() {
-        val cut = history.size - MAX_HISTORY
-        if (cut <= 0) return
-        val start = (cut until history.size).firstOrNull { isUserText(history[it]) }
-            ?: history.indexOfLast { isUserText(it) }
-        if (start > 0) history.subList(0, start).clear()
     }
 
     private fun textPart(text: String) = JsonObject().apply { addProperty("text", text) }
@@ -257,11 +250,6 @@ class ChatClient(
     }
 
     private companion object {
-        const val MAX_ROUNDS = 26
-        const val MAX_HISTORY = 60
-        val RETRY_CODES = setOf(429, 500, 502, 503, 504)
-        const val RETRY_WAIT_MS = 10_000L
-        val BACKUP_MODELS = listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
-        val SIGNATURE = Regex("\"thoughtSignature\":\"[^\"]*\"")
+        const val MAX_ROUNDS = 60
     }
 }

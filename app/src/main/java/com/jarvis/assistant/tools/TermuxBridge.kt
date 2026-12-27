@@ -65,7 +65,7 @@ class TermuxResultReceiver : BroadcastReceiver() {
             val exitCode = result?.getInt("exitCode", -1) ?: -1
             addProperty("ok", exitCode == 0)
             addProperty("exit_code", exitCode)
-            addProperty("stdout", result?.getString("stdout").orEmpty().takeLast(6000))
+            addProperty("stdout", result?.getString("stdout").orEmpty().takeLast(46000))
             addProperty("stderr", result?.getString("stderr").orEmpty().takeLast(6000))
             addProperty("errmsg", result?.getString("errmsg").orEmpty())
         })
